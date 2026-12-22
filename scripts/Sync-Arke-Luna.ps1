@@ -81,9 +81,10 @@ if (-not $Force -and $currentSha -eq $expectedSha) {
     exit 0
 }
 
-$running = Get-Process -Name "arke" -ErrorAction SilentlyContinue
-if ($running) {
-    Write-SyncLog "DEFER: update available ($tag) but arke.exe is running; will retry next cycle"
+$running = @(Get-Process -Name "arke" -ErrorAction SilentlyContinue)
+$visible = @($running | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })
+if (-not $Force -and $visible.Count -gt 0) {
+    Write-SyncLog "DEFER: update available ($tag) but $($visible.Count) visible arke window(s) open; will retry next cycle"
     exit 0
 }
 
@@ -95,7 +96,28 @@ try {
     if ($actualSha -ne $expectedSha) {
         throw "SHA256 驗證失敗 (expected=$expectedSha actual=$actualSha)"
     }
+    $runningNow = @(Get-Process -Name "arke" -ErrorAction SilentlyContinue)
+    $visibleNow = @($runningNow | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })
+    if (-not $Force -and $visibleNow.Count -gt 0) {
+        Write-SyncLog "DEFER: visible arke window opened during download ($tag); will retry next cycle"
+        exit 0
+    }
+    $wasRunning = $runningNow.Count -gt 0
+    if ($wasRunning) {
+        Write-SyncLog "STOP: terminating $($runningNow.Count) background arke process(es) before replace"
+        Stop-Process -Name "arke" -Force -ErrorAction SilentlyContinue
+        for ($i = 0; $i -lt 20; $i++) {
+            if (-not (Get-Process -Name "arke" -ErrorAction SilentlyContinue)) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        if (Get-Process -Name "arke" -ErrorAction SilentlyContinue) {
+            throw "無法停止背景 arke.exe 進程。"
+        }
+    }
     Move-Item -LiteralPath $tmpExe -Destination $TargetExe -Force
+    if ($wasRunning) {
+        Start-Process -FilePath $TargetExe
+    }
     Write-SyncLog "UPDATED: replaced $TargetExe with $tag ($actualSha)"
     Write-Host "已更新為 Arke XP Luna ($tag)：$TargetExe"
 } finally {
