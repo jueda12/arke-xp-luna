@@ -68,7 +68,8 @@ if (-not $exeAsset -or -not $shaAsset) {
     exit 0
 }
 
-$shaText = (Invoke-WebRequest -Uri $shaAsset.browser_download_url -Headers $headers -UseBasicParsing -TimeoutSec 30).Content
+$shaRaw = (Invoke-WebRequest -Uri $shaAsset.browser_download_url -Headers $headers -UseBasicParsing -TimeoutSec 30).Content
+if ($shaRaw -is [byte[]]) { $shaText = [System.Text.Encoding]::UTF8.GetString($shaRaw) } else { $shaText = [string]$shaRaw }
 $expectedSha = (($shaText -split '\s+')[0]).Trim().ToLowerInvariant()
 if ($expectedSha -notmatch '^[0-9a-f]{64}$') {
     Write-SyncLog "ERROR: invalid sha256 in release $tag"
