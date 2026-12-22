@@ -85,7 +85,7 @@ jobs:
           UPSTREAM_REF: ${{ needs.check.outputs.upstream_ref }}
         run: |
           set -euo pipefail
-          git clone --filter=blob:none --no-checkout https://github.com/Koimsurai/Arke.git src
+          git clone -c core.autocrlf=false --filter=blob:none --no-checkout https://github.com/Koimsurai/Arke.git src
           git -C src checkout --force "$UPSTREAM_REF"
           ACTUAL_COMMIT=$(git -C src rev-parse HEAD)
           KNOWN_COMMIT=$(tr -d '\r\n ' < kit/patches/upstream-commit.txt)
@@ -98,7 +98,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          PATCH_PATH="$PWD/kit/patches/XP-Luna.patch"
+          PATCH_PATH="$PWD/xp-luna-lf.patch"
+          tr -d '\r' < "$PWD/kit/patches/XP-Luna.patch" > "$PATCH_PATH"
           if ! git -C src apply --3way --whitespace=nowarn "$PATCH_PATH"; then
             echo "::error::XP-Luna.patch failed to apply cleanly to ${{ needs.check.outputs.upstream_ref }}. Manual rebase needed."
             git -C src status -s || true
