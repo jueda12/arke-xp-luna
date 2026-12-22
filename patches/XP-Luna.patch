@@ -1,0 +1,1723 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 855d7fb1b5256704e839dc5658965c9025b556aa..be5dfc8d8b89376d98e3a82d4857a4847beaeac4 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3284,6 +3284,7 @@ dependencies = [
+  "gpui-pre-linux",
+  "gpui-pre-macos",
+  "gpui-pre-web",
++ "gpui-pre-wgpu",
+  "gpui-pre-windows",
+ ]
+ 
+@@ -3388,6 +3389,7 @@ dependencies = [
+  "gpui-pre",
+  "gpui-pre-collections",
+  "gpui-pre-util",
++ "image",
+  "itertools 0.14.0",
+  "js-sys",
+  "log",
+diff --git a/crates/app/Cargo.toml b/crates/app/Cargo.toml
+index b3eeadf8e64064c5d619ac010d983786cdbc7836..372cad6d82e4609e5ba44e2baa364147afb01790 100644
+--- a/crates/app/Cargo.toml
++++ b/crates/app/Cargo.toml
+@@ -101,6 +101,7 @@ features = [
+ ]
+ 
+ [features]
++luna-snapshot = ["gpui_platform/test-support"]
+ # A made-up phone for screenshots and recordings (`demo_phone.rs`); never in a release build.
+ demo-devices = ["arke-remote/test-support"]
+ 
+diff --git a/crates/app/arke.rc b/crates/app/arke.rc
+index 7371ece672277273e72a13562ca78aa794dc4a9c..9be7a5c38393e88154c8260a7d572b7e2c81e624 100644
+--- a/crates/app/arke.rc
++++ b/crates/app/arke.rc
+@@ -15,7 +15,7 @@ BEGIN
+     BLOCK "040904B0"
+     BEGIN
+       VALUE "CompanyName", "Arke contributors"
+-      VALUE "FileDescription", "Arke"
++      VALUE "FileDescription", "Arke XP Luna R3 (unofficial)"
+       VALUE "FileVersion", "@VERSION@"
+       VALUE "InternalName", "arke"
+       VALUE "OriginalFilename", "arke.exe"
+diff --git a/crates/app/build.rs b/crates/app/build.rs
+index 90b2382f0a6850a74f99dbe6bc048f63e4e476a4..364f859ce8094bf944504e885926a33fa1b2435f 100644
+--- a/crates/app/build.rs
++++ b/crates/app/build.rs
+@@ -283,6 +283,15 @@ fn common_dir(git: &Path) -> PathBuf {
+ }
+ 
+ fn main() {
++    // Reserve additional stack for the Windows UI thread and nested debug layout calls.
++    // Only the pages actually touched are committed. Worker threads are unchanged.
++    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
++        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
++            println!("cargo:rustc-link-arg-bin=arke=-Wl,--stack,8388608");
++        } else if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
++            println!("cargo:rustc-link-arg-bin=arke=/STACK:8388608");
++        }
++    }
+     // Arke runs on Windows only for now: say so up front. On other systems the platform layer is
+     // stand-ins that answer "unsupported" (`platform/unported.rs`), enough for CI to check that
+     // shared code builds there, not for an app that works. `ARKE_UNPORTED=1` builds it anyway.
+diff --git a/crates/app/src/crashlog.rs b/crates/app/src/crashlog.rs
+index b43ffb651bdf7d633a5c85648f7a30f67d645bb9..8e55a495c53e1c3053c5ed1bcca91a4adf557755 100644
+--- a/crates/app/src/crashlog.rs
++++ b/crates/app/src/crashlog.rs
+@@ -11,7 +11,7 @@
+ //! what is still queued: the process used to end with the last lines (the panic itself among
+ //! them) still in the queue, and a report showed Arke vanish without a trace (#363).
+ //!
+-//! Debug builds log to stderr. `ARKE_LOG_STDERR` forces stderr in release too.
++//! The Luna Windows GUI build also logs to its profile. `ARKE_LOG_STDERR` forces stderr.
+ 
+ use std::io::Write;
+ use std::path::{Path, PathBuf};
+@@ -263,8 +263,10 @@ pub(crate) fn init() {
+         builder.filter_module("zbus", log::LevelFilter::Warn);
+     }
+     // Tests check the file path in a child process of their own.
+-    let release = !cfg!(debug_assertions) || (cfg!(test) && std::env::var_os(TEST_CHILD).is_some());
+-    let to_file = release && std::env::var_os("ARKE_LOG_STDERR").is_none();
++    let file_default = !cfg!(debug_assertions)
++        || cfg!(all(windows, not(test)))
++        || (cfg!(test) && std::env::var_os(TEST_CHILD).is_some());
++    let to_file = file_default && std::env::var_os("ARKE_LOG_STDERR").is_none();
+     let path = crate::paths::log_file();
+     if to_file && let Some(path) = path {
+         let dir = path
+@@ -289,7 +291,7 @@ pub(crate) fn init() {
+     }
+     builder.init();
+     log::info!(
+-        "main started ({} {})",
++        "Arke Luna R3 started ({} {})",
+         crate::build_info::VERSION,
+         std::env::current_exe().map_or_default(|p| p.display().to_string())
+     );
+diff --git a/crates/app/src/explorer/bar_layout.rs b/crates/app/src/explorer/bar_layout.rs
+index 19f0b277806a35e4dd1d9578ad8d1aa07a308502..cb8ad051418cc07099b7dba48574981d43b5072b 100644
+--- a/crates/app/src/explorer/bar_layout.rs
++++ b/crates/app/src/explorer/bar_layout.rs
+@@ -77,6 +77,18 @@ impl Explorer {
+         } else {
+             self.render_pane_row(window, cx)
+         };
++        let bar = if theme::is_luna() {
++            div()
++                .flex()
++                .flex_col()
++                .flex_none()
++                .rounded(theme::r_paper())
++                .bg(theme::luna_toolbar())
++                .child(bar)
++                .into_any_element()
++        } else {
++            bar
++        };
+         // Where the pages put their search box (`top_bar.rs`), from the bar's own edge.
+         let measured = self.measure_pane_bar(cx);
+         let wrap = || div().relative().flex().flex_col().flex_none();
+diff --git a/crates/app/src/explorer/details.rs b/crates/app/src/explorer/details.rs
+index bf8da638ce6a8dfdae803bed94f8de731447b304..fc234a3d62ea03b8885ce78ef9584c151132c44e 100644
+--- a/crates/app/src/explorer/details.rs
++++ b/crates/app/src/explorer/details.rs
+@@ -323,6 +323,7 @@ impl Explorer {
+             .debug_selector(|| "details-header-box".to_owned())
+             .flex()
+             .flex_none()
++            .when(theme::is_luna(), |d| d.bg(theme::luna_toolbar()).font_weight(theme::FW_STRONG))
+             .h(theme::h_header())
+             // Clipped where the rows are, at the list's left edge and 8 px short of its right one,
+             // so the columns slide into the inset together with the rows; they start at the
+diff --git a/crates/app/src/explorer/navigation.rs b/crates/app/src/explorer/navigation.rs
+index 740903075299a174c898ed87e2086fbc26b44b3b..073a1947cb46b65f6c4650bd4e127957002d2c60 100644
+--- a/crates/app/src/explorer/navigation.rs
++++ b/crates/app/src/explorer/navigation.rs
+@@ -219,6 +219,10 @@ impl Explorer {
+         select: Vec<Arc<str>>,
+         cx: &mut Context<Self>,
+     ) {
++        if crate::theme::is_luna() && kind != NavKind::Refresh {
++            // No folder path or file names in these navigation markers.
++            log::info!("Luna R3 folder navigation");
++        }
+         // A network location was opened, so the NAS is awake and global search can refresh its
+         // index.
+         crate::global_search::GlobalSearch::wake(&path, cx);
+@@ -573,6 +577,9 @@ impl Explorer {
+     }
+ 
+     pub(crate) fn go_back(&mut self, _: &GoBack, _: &mut Window, cx: &mut Context<Self>) {
++        if crate::theme::is_luna() {
++            log::info!("Luna R3 back");
++        }
+         if !self.locked {
+             self.step_history(NavKind::Back, cx);
+         }
+diff --git a/crates/app/src/explorer/op_view.rs b/crates/app/src/explorer/op_view.rs
+index 7da979ab7ee0598871117cfda1cca163addd94b4..8f31c57e37a9eb2718b9ec7b711f9d41de6a1ad3 100644
+--- a/crates/app/src/explorer/op_view.rs
++++ b/crates/app/src/explorer/op_view.rs
+@@ -202,6 +202,7 @@ impl Explorer {
+         Some(
+             div()
+                 .id("op-news")
++                .when(theme::is_luna(), |d| d.rounded(theme::r_4()).bg(theme::luna_toolbar()))
+                 // For the line to be in: the button and the list have names of their own.
+                 .role(gpui::Role::Group)
+                 .flex_none()
+diff --git a/crates/app/src/explorer/status_chip.rs b/crates/app/src/explorer/status_chip.rs
+index d8c7c0a9ec8e4b855d602b081571e83020247961..8683abf9b4cf63e6b5bcd110ddd7d40bbf30c49b 100644
+--- a/crates/app/src/explorer/status_chip.rs
++++ b/crates/app/src/explorer/status_chip.rs
+@@ -145,6 +145,7 @@ impl Explorer {
+                 .debug_selector(|| "status-row".to_owned())
+                 .a11y_lazy(gpui::Role::Status, move || spoken.unwrap_or_default())
+                 .flex_none()
++                .when(theme::is_luna(), |d| d.bg(theme::luna_toolbar()))
+                 .h(theme::s_24())
+                 .flex()
+                 .items_center()
+diff --git a/crates/app/src/explorer/top_bar.rs b/crates/app/src/explorer/top_bar.rs
+index 43e5930bae3e0d6de6fd64a77600f070a2787309..4d103abe2b7a15077acafb95add57621dea9d852 100644
+--- a/crates/app/src/explorer/top_bar.rs
++++ b/crates/app/src/explorer/top_bar.rs
+@@ -177,6 +177,7 @@ pub(crate) fn page_search_row(
+     div()
+         .flex()
+         .flex_none()
++        .when(theme::is_luna(), |d| d.bg(theme::luna_toolbar()))
+         .items_center()
+         .gap(theme::s_4())
+         .h(theme::h_ctx())
+@@ -486,6 +487,7 @@ impl Explorer {
+             .flex_none()
+             .items_center()
+             .h(theme::h_bar())
++            .when(theme::is_luna(), |d| d.bg(theme::luna_title(false)))
+             .child(measure(&title.row))
+             .children(Self::title_drag_bands(caption_w, cx));
+         for (i, control) in controls.into_iter().enumerate() {
+@@ -735,6 +737,7 @@ impl Explorer {
+             .a11y(gpui::Role::Toolbar, t!("a11y.toolbar"))
+             .flex()
+             .flex_none()
++            .when(theme::is_luna(), |d| d.bg(theme::luna_toolbar()))
+             .items_center()
+             .gap(theme::s_4())
+             .h(theme::h_ctx())
+diff --git a/crates/app/src/explorer/view/buttons.rs b/crates/app/src/explorer/view/buttons.rs
+index 9b899c10a956367aec0f7db42cccd9db6591a177..bf5f9408b7b17929d92df5aa1a92142895a78002 100644
+--- a/crates/app/src/explorer/view/buttons.rs
++++ b/crates/app/src/explorer/view/buttons.rs
+@@ -124,16 +124,25 @@ fn ghost_button_inked(
+     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+ ) -> impl IntoElement {
+     let tip = SharedString::from(tip.to_string());
++    let back = theme::is_luna() && id == "back";
++    let ink = if back { Some(theme::luna_white()) } else { ink };
+     crate::components::IconButton::new(id, icon, tip.clone())
+         .disabled(!enabled)
+         .turn(turn)
+         .when_some(ink, crate::components::IconButton::icon_color)
+-        .into_div()
++        .into_div_with_states(back.then(|| (theme::luna_back(true), theme::luna_back(false))))
++        .when(back, |d| {
++            d.rounded(theme::R_FULL).bg(if enabled {
++                theme::luna_back(false)
++            } else {
++                theme::luna_back_disabled()
++            })
++        })
+         .when(enabled, |d| d.toolbar_button(id, on_click))
+         .tooltip_below(tip)
+ }
+ 
+-/// Window buttons styled like the other icon buttons (rounded, same stroke), not imitating Windows.
++/// Window buttons use the theme’s caption colors and keep the native hit areas.
+ /// On Windows clicks are still handled by the system (`WindowControlArea`), so maximize gets the
+ /// Windows 11 snap layouts menu; elsewhere `chrome::ChromeExt::caption_area` handles them. Maximized, they also take the screen edge above them and Close the corner
+ /// (`caption.rs`).
+@@ -174,19 +183,28 @@ pub(in crate::explorer) fn caption_group(window: &Window) -> gpui::Div {
+             .justify_center()
+             .rounded(theme::r_8())
+             .caption_area(area)
+-            .when(!close, |d| d.hover(|s| s.bg(theme::wash_strong())))
+-            .when(close, |d| d.hover(|s| s.bg(theme::danger())))
++            .when(theme::is_luna(), |d| {
++                d.rounded(theme::r_4())
++                    .border_1()
++                    .border_color(theme::luna_white())
++                    .bg(theme::luna_caption(close, false))
++                    .hover(move |s| s.bg(theme::luna_caption(close, true)))
++            })
++            .when(!theme::is_luna() && !close, |d| d.hover(|s| s.bg(theme::wash_strong())))
++            .when(!theme::is_luna() && close, |d| d.hover(|s| s.bg(theme::danger())))
+             .child(crate::caption::edge_hit(area, close, gap))
+             .child(
+                 svg()
+                     .path(icon.path())
+                     .size(theme::icon())
+-                    .text_color(if close && crate::caption::close_edge_hovered() {
++                    .text_color(if theme::is_luna() {
++                        theme::luna_white()
++                    } else if close && crate::caption::close_edge_hovered() {
+                         theme::on_signal()
+                     } else {
+                         theme::text_muted()
+                     })
+-                    .when(close, |d| {
++                    .when(close && !theme::is_luna(), |d| {
+                         d.group_hover(id, |s| s.text_color(theme::on_signal()))
+                     }),
+             )
+diff --git a/crates/app/src/main.rs b/crates/app/src/main.rs
+index dfe454bb8f99319d942e537472dcc94e5ecc812b..b5d7fe00e27b4451877c64c457be693629d66a48 100644
+--- a/crates/app/src/main.rs
++++ b/crates/app/src/main.rs
+@@ -1,8 +1,8 @@
+ //! `arke.exe`. Everything is in the library (`arke_app`, `lib.rs`); this only starts it, so
+ //! tests and benchmarks can use the same code.
+ 
+-// No console window in release builds; debug builds keep one for the log.
+-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
++// Keep the portable Luna build in the Windows GUI subsystem too.
++#![cfg_attr(windows, windows_subsystem = "windows")]
+ 
+ fn main() -> std::process::ExitCode {
+     arke_app::run()
+diff --git a/crates/app/src/settings.rs b/crates/app/src/settings.rs
+index 87c950625bb08d09c985de94aeb2933f8ebcdfbb..67d4c78709f4aca7f48af1108ff3c98d36e1d716 100644
+--- a/crates/app/src/settings.rs
++++ b/crates/app/src/settings.rs
+@@ -273,7 +273,7 @@ pub(crate) enum LastTabAction {
+     Home,
+ }
+ 
+-/// Dark, light, or follow the system.
++/// Explicit theme or follow the system.
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+ #[serde(rename_all = "snake_case")]
+ pub(crate) enum ThemeMode {
+@@ -281,6 +281,7 @@ pub(crate) enum ThemeMode {
+     System,
+     Light,
+     Dark,
++    Luna,
+ }
+ 
+ /// Accent color for selection, focus and buttons. Stored as a string: `"arke"` (default orange),
+@@ -2849,6 +2850,19 @@ pub(crate) fn parse_export(bytes: &[u8]) -> Result<Settings, BackupError> {
+ 
+ #[cfg(test)]
+ mod tests {
++    #[test]
++    fn luna_portable_profile_round_trip() {
++        let s = decode(br#"{"version":4,"theme":"luna","material":"solid","ui_scale":110,"sidebar_width":268,"preview_pane":true}"#).unwrap();
++        assert_eq!(s.theme, ThemeMode::Luna);
++        assert_eq!(s.material, Material::Solid);
++        let restored = decode(&serde_json::to_vec(&s).unwrap()).unwrap();
++        assert_eq!(restored.theme, ThemeMode::Luna);
++        assert_eq!(restored.ui_scale, 110);
++        assert_eq!(restored.sidebar_width, 268.);
++        assert!(restored.preview_pane);
++        assert_eq!(decode(b"{}").unwrap().theme, ThemeMode::System);
++    }
++
+     use super::*;
+ 
+     /// 0.10's enum: three variants, same rename rule. It must read what this version saves.
+diff --git a/crates/app/src/tests/a11y_tree.rs b/crates/app/src/tests/a11y_tree.rs
+index 8912ec69b48bc3ea78e8610ccd6cd23a56dde099..e9bde78a7f81647d200a340c5fe7a2320da724a2 100644
+--- a/crates/app/src/tests/a11y_tree.rs
++++ b/crates/app/src/tests/a11y_tree.rs
+@@ -1073,7 +1073,7 @@ fn arrows_pick_a_theme(cx: &mut TestAppContext) {
+     );
+ }
+ 
+-/// The theme is three tiles (Light, Dark, System) and the dark theme a line of its own under
++/// The theme is four tiles (Light, Dark, System, XP Luna) and the dark theme a line of its own under
+ /// them: settings saved with dark gray show Dark picked and "Dark gray" as the dark style, picking
+ /// a tile keeps the dark style, and each is marked and reset on its own.
+ #[gpui::test]
+@@ -1100,13 +1100,14 @@ fn the_theme_is_a_mode_and_a_dark_style(cx: &mut TestAppContext) {
+         dark.clone(),
+         gray.clone(),
+         t!("settings.theme_system").into_owned(),
++        crate::theme::LUNA_NAME.to_owned(),
+     ];
+     let t = tree(cx);
+     let tiles: Vec<String> = nodes(&t)
+         .filter(|n| role(n) == "RadioButton" && names.iter().any(|name| name == label(n)))
+         .map(|n| label(n).to_owned())
+         .collect();
+-    assert_eq!(tiles.len(), 3, "Light, Dark and System: {tiles:?}");
++    assert_eq!(tiles.len(), 4, "Light, Dark, System and XP Luna: {tiles:?}");
+     assert!(!tiles.contains(&gray), "{tiles:?}");
+     assert_eq!(
+         named_as(&t, "RadioButton", &dark)["aria"]["toggled"],
+@@ -1121,7 +1122,14 @@ fn the_theme_is_a_mode_and_a_dark_style(cx: &mut TestAppContext) {
+ 
+     press_as(cx, "RadioButton", &t!("settings.theme_system"));
+     assert_eq!(settings_now(cx).theme, ThemeMode::System);
++    press_as(cx, "RadioButton", crate::theme::LUNA_NAME);
++    assert_eq!(settings_now(cx).theme, ThemeMode::Luna);
++    cx.run_until_parked();
++    assert!(crate::theme::is_luna());
++    assert!(!crate::theme::is_dark());
+     press_as(cx, "RadioButton", &dark);
++    cx.run_until_parked();
++    assert!(!crate::theme::is_luna());
+     let s = settings_now(cx);
+     assert_eq!(
+         (s.theme, s.dark_shade),
+diff --git a/crates/app/src/tests/tabs.rs b/crates/app/src/tests/tabs.rs
+index 5ffd856d1a574d51f075d915dff0bac9d5951614..5a26a140eab6a7c445930b6fe9c4ac137dfe5d6f 100644
+--- a/crates/app/src/tests/tabs.rs
++++ b/crates/app/src/tests/tabs.rs
+@@ -5048,3 +5048,257 @@ fn a_tab_shows_its_folders_custom_icon(cx: &mut TestAppContext) {
+         std::thread::sleep(Duration::from_millis(5));
+     }
+ }
++
++/// Luna's Back button becomes green as soon as the first history entry exists.
++/// Its hover style must be installed only once, even when switching to a page.
++#[gpui::test]
++fn luna_folder_history_and_page_switches(cx: &mut TestAppContext) {
++    use crate::settings::{Material, SettingsStore, ThemeMode};
++    cx.update(|cx| {
++        SettingsStore::global(cx).update(cx, |store, cx| {
++            store.update(
++                |s| {
++                    s.theme = ThemeMode::Luna;
++                    s.material = Material::Solid;
++                },
++                cx,
++            );
++        });
++    });
++    let (a, b) = (r"C:\luna", r"C:\luna\sub");
++    let (ws, cx) = setup_workspace(cx, folders(&[a, b]), a);
++    let view = ws.update(cx, |ws, _| ws.active_view().clone());
++    wait_until(cx, &view, a, loaded(a));
++    assert!(crate::theme::is_luna());
++    assert!(!view.update(cx, |e, _| e.can_go(true)));
++    view.update(cx, |e, cx| e.navigate(p(b), NavKind::New, cx));
++    wait_until(cx, &view, b, loaded(b));
++    cx.run_until_parked();
++    assert!(view.update(cx, |e, _| e.can_go(true)));
++    for _ in 0..3 {
++        click_nav_button(cx, true);
++        wait_until(cx, &view, a, loaded(a));
++        click_nav_button(cx, false);
++        wait_until(cx, &view, b, loaded(b));
++    }
++    open_home(cx, false);
++    cx.run_until_parked();
++    let home = t!("home.title").into_owned();
++    assert_eq!(shown_page(cx).as_deref(), Some(home.as_str()));
++    cx.dispatch_action(crate::workspace::OpenSettings);
++    cx.run_until_parked();
++    let settings = t!("settings.title").into_owned();
++    for _ in 0..3 {
++        cx.simulate_keystrokes("ctrl-1");
++        cx.run_until_parked();
++        assert_eq!(shown_page(cx).as_deref(), Some(home.as_str()));
++        cx.simulate_keystrokes("ctrl-2");
++        cx.run_until_parked();
++        assert_eq!(shown_page(cx).as_deref(), Some(settings.as_str()));
++    }
++    close_settings(cx);
++    cx.run_until_parked();
++    assert_eq!(shown_page(cx).as_deref(), Some(home.as_str()));
++}
++
++/// Click the drawn controls at the supplied scale. Unlike the history test, enter both
++/// folders using mouse events, then walk every category in Settings in both directions.
++#[gpui::test]
++fn luna_mouse_folders_home_and_all_settings(cx: &mut TestAppContext) {
++    use crate::settings::{Material, SettingsStore, ThemeMode};
++    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, point, px};
++    cx.update(|cx| {
++        SettingsStore::global(cx).update(cx, |store, cx| {
++            store.update(
++                |s| {
++                    s.theme = ThemeMode::Luna;
++                    s.material = Material::Solid;
++                    s.ui_scale = 110;
++                    s.sidebar_width = 268.;
++                    s.single_click = false;
++                },
++                cx,
++            );
++        });
++    });
++    let fs = FakeFs::new();
++    let base = PathBuf::from(r"C:\luna-test");
++    fs.insert_dir(base.clone(), vec![dir("one"), dir("two")]);
++    for name in ["one", "two"] {
++        fs.insert_dir(base.join(name), Vec::new());
++    }
++    let root = base.to_str().unwrap();
++    let (ws, cx) = setup_workspace(cx, fs, root);
++    let view = ws.update(cx, |ws, _| ws.active_view().clone());
++    cx.simulate_resize(gpui::size(px(1442.), px(781.)));
++    wait_until(cx, &view, root, loaded(root));
++    assert!(crate::theme::is_luna());
++    cx.run_until_parked();
++    click_nav_button(cx, true);
++    assert!(!view.update(cx, |e, _| e.can_go(true)));
++    for (n, name) in [(0.5, "one"), (1.5, "two")] {
++        let (bounds, row) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
++        let position = point(bounds.left() + px(70.), bounds.top() + row * n);
++        for click_count in [1, 2] {
++            cx.simulate_event(MouseDownEvent {
++                button: MouseButton::Left,
++                position,
++                modifiers: Modifiers::none(),
++                click_count,
++                first_mouse: false,
++            });
++            cx.simulate_event(MouseUpEvent {
++                button: MouseButton::Left,
++                position,
++                modifiers: Modifiers::none(),
++                click_count,
++            });
++            cx.run_until_parked();
++        }
++        let expected = base.join(name);
++        wait_until(cx, &view, name, loaded(expected.to_str().unwrap()));
++        assert!(view.update(cx, |e, _| e.can_go(true)));
++        click_nav_button(cx, true);
++        wait_until(cx, &view, root, loaded(root));
++        cx.run_until_parked();
++    }
++    open_home(cx, false);
++    assert_eq!(shown_page(cx).as_deref(), Some(t!("home.title").as_ref()));
++    click_drawn(cx, "open-settings");
++    assert_eq!(
++        shown_page(cx).as_deref(),
++        Some(t!("settings.title").as_ref())
++    );
++    let selectors = [
++        "settings-category-0",
++        "settings-category-1",
++        "settings-category-2",
++        "settings-category-3",
++        "settings-category-4",
++        "settings-category-5",
++        "settings-category-6",
++        "settings-category-7",
++        "settings-category-8",
++        "settings-category-9",
++        "settings-category-10",
++    ];
++    for ix in (0..selectors.len()).chain((0..selectors.len() - 1).rev()) {
++        click_drawn(cx, selectors[ix]);
++        assert_eq!(
++            read_settings(&ws, cx, |panel, _| panel.category_for_test()),
++            Some((ix, selectors.len()))
++        );
++        assert!(crate::theme::is_luna());
++    }
++    click_nav_button(cx, true);
++    assert_eq!(shown_page(cx).as_deref(), Some(t!("home.title").as_ref()));
++}
++
++/// Save two frames of the real GPUI workspace with harmless sample files.
++#[cfg(all(target_os = "linux", feature = "luna-snapshot"))]
++#[test]
++#[ignore = "requires a Vulkan renderer and ARKE_LUNA_OUTPUT"]
++fn luna_render_workspace() {
++    use crate::settings::{Material, SettingsStore, ThemeMode};
++    let out = PathBuf::from(std::env::var_os("ARKE_LUNA_OUTPUT").unwrap());
++    let platform = gpui_platform::current_platform(true);
++    let mut context = TestAppContext::for_snapshot(
++        platform.text_system(),
++        gpui_platform::current_headless_renderer,
++        crate::assets::Assets,
++    );
++    context.update(|cx| {
++        SettingsStore::global(cx).update(cx, |store, cx| {
++            store.update(
++                |s| {
++                    s.theme = ThemeMode::Luna;
++                    s.material = Material::Solid;
++                    s.ui_scale = 110;
++                    s.sidebar_width = 268.;
++                    s.preview_pane = true;
++                    s.font = "Inter".into();
++                },
++                cx,
++            );
++        });
++    });
++    let fs = FakeFs::new();
++    let root = "/Projects";
++    let folder = "/Projects/Studio";
++    fs.insert_dir(root, vec![dir("Studio")]);
++    let note = b"Studio notes\n\nMonday, 10:00\nReview the contact sheets.\n\nWednesday, 14:30\nChoose a cover for the\nspring catalogue.\n\nFriday, 16:00\nSend proofs to the printer.";
++    let mut entries = vec![
++        dir("Archive"),
++        dir("Brand"),
++        dir("Client work"),
++        dir("Invoices"),
++        dir("Photos"),
++        dir("Website"),
++        file("Budget 2026.xlsx", 1790),
++        file("Campaign brief.docx", 12454),
++        file("Contract (signed).pdf", 342109),
++        file("Cover photo.webp", 17348),
++        file("Interview.mp3", 5082001),
++        file("Meeting notes.txt", note.len() as u64),
++        file("Product teaser.mp4", 18290448),
++        file("README.md", 428),
++        file("site.config.json", 448),
++        file("Website backup.zip", 12855000),
++    ];
++    for e in &mut entries {
++        e.modified = Some(SystemTime::UNIX_EPOCH);
++    }
++    fs.insert_dir(folder, entries);
++    fs.set_content(Path::new(folder).join("Meeting notes.txt"), note.to_vec());
++    let shell = Arc::new(FakeShell::default());
++    for (name, id) in [
++        ("Downloads", KnownFolder::Downloads),
++        ("Documents", KnownFolder::Documents),
++        ("Pictures", KnownFolder::Pictures),
++        ("Music", KnownFolder::Music),
++        ("Videos", KnownFolder::Videos),
++    ] {
++        shell.extra_places.lock().push(Place {
++            label: name.into(),
++            path: Path::new("/home").join(name),
++            kind: PlaceKind::Folder(id),
++        });
++    }
++    shell.extra_places.lock().push(Place {
++        label: "Studio".into(),
++        path: PathBuf::from(root),
++        kind: PlaceKind::Drive {
++            remote: false,
++            space: Some((125_000_000_000, 256_000_000_000)),
++        },
++    });
++    let (ws, cx) = setup_workspace_with(&mut context, fs, shell, root);
++    let view = ws.update(cx, |ws, _| ws.active_view().clone());
++    cx.simulate_resize(gpui::size(gpui::px(1442.), gpui::px(781.)));
++    wait_until(cx, &view, root, loaded(root));
++    view.update(cx, |v, cx| {
++        v.navigate(PathBuf::from(folder), NavKind::New, cx)
++    });
++    wait_until(cx, &view, folder, loaded(folder));
++    cx.run_until_parked();
++    let (bounds, row) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
++    cx.simulate_click(
++        gpui::point(bounds.left() + gpui::px(90.), bounds.top() + row * 11.5),
++        gpui::Modifiers::none(),
++    );
++    let capture = |cx: &mut VisualTestContext, name: &str| {
++        cx.executor().advance_clock(Duration::from_millis(900));
++        for _ in 0..4 {
++            cx.update(|window, _| window.refresh());
++            cx.run_until_parked();
++        }
++        cx.update(|window, _| window.render_to_image())
++            .unwrap()
++            .save(out.join(name))
++            .unwrap();
++    };
++    capture(cx, "Arke-Luna-R3.png");
++    click_drawn(cx, "open-settings");
++    click_drawn(cx, "settings-category-1");
++    capture(cx, "Arke-Luna-R3-Settings.png");
++}
+diff --git a/crates/app/src/workspace/home_page.rs b/crates/app/src/workspace/home_page.rs
+index ec4cb622c76591e723277c1dbe6ff5922bd32811..7e2cda6138007f40c571bf606d153f6e48a8d982 100644
+--- a/crates/app/src/workspace/home_page.rs
++++ b/crates/app/src/workspace/home_page.rs
+@@ -71,6 +71,7 @@ impl super::sidebar::Sidebar {
+         let lead = ((beside - theme::h_row_side()) / 2.).max(px(0.));
+         let row = div()
+             .id("open-home")
++            .when(theme::is_luna(), |d| d.font_weight(gpui::FontWeight::BOLD))
+             .debug_selector(|| "open-home".to_owned())
+             .a11y(gpui::Role::Link, t!("home.title"))
+             // Where the layout editor finds Home's section (`layout/marks.rs`).
+@@ -225,6 +226,9 @@ impl Workspace {
+ 
+     /// Switches to the tab that already has it open, otherwise opens it in a new or the current tab.
+     pub(super) fn open_home(&mut self, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
++        if theme::is_luna() {
++            log::info!("Luna R3 home");
++        }
+         self.open_home_as(new_tab, new_tab, window, cx);
+     }
+ 
+@@ -789,6 +793,7 @@ impl Workspace {
+         Some(
+             div()
+                 .h(theme::h_bar())
++                .when(theme::is_luna(), |d| d.bg(theme::luna_title(false)))
+                 .flex_none()
+                 .flex()
+                 .items_center()
+diff --git a/crates/app/src/workspace/look.rs b/crates/app/src/workspace/look.rs
+index 6f28a1cb92d61eef4e607a57fd01b9fa9f1c9440..c4c4aec8f4bf13d00cb0b31cee5e26e77ad93728 100644
+--- a/crates/app/src/workspace/look.rs
++++ b/crates/app/src/workspace/look.rs
+@@ -8,7 +8,7 @@ use crate::explorer::Explorer;
+ use crate::settings::SettingsStore;
+ use crate::theme;
+ 
+-/// Actual accent color for the setting; `None` is the default Arke orange.
++/// Actual accent color for the setting; `None` selects the theme default.
+ pub(crate) fn chosen_accent(accent: crate::settings::Accent) -> Option<u32> {
+     match accent {
+         crate::settings::Accent::Arke => None,
+@@ -29,6 +29,8 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
+             _ => None,
+         });
+     let look = SettingsStore::global(cx).read(cx).settings.clone();
++    // A forced light/dark capture always uses the stock theme.
++    theme::set_luna(forced.is_none() && look.theme == crate::settings::ThemeMode::Luna);
+     let accent = chosen_accent(look.accent);
+     // Before the accent and tint: they are worked out against the dark palette.
+     theme::set_dark_gray(look.dark_shade == crate::settings::DarkShade::Gray);
+@@ -38,7 +40,7 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
+         crate::settings::Tint::None
+         | crate::settings::Tint::Paper
+         | crate::settings::Tint::White => None,
+-        crate::settings::Tint::Accent => Some(accent.unwrap_or(theme::ARKE_ACCENT)),
++        crate::settings::Tint::Accent => Some(accent.unwrap_or_else(theme::default_accent_rgb)),
+         crate::settings::Tint::Color(color) => Some(color),
+     });
+     // The sidebar and top bar in the file list's color (#576).
+@@ -71,7 +73,7 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
+         gpui::WindowBackgroundAppearance::Opaque
+     });
+     let chosen = match SettingsStore::global(cx).read(cx).settings.theme {
+-        crate::settings::ThemeMode::Light => Some(false),
++        crate::settings::ThemeMode::Light | crate::settings::ThemeMode::Luna => Some(false),
+         crate::settings::ThemeMode::Dark => Some(true),
+         crate::settings::ThemeMode::System => None,
+     };
+diff --git a/crates/app/src/workspace/rail.rs b/crates/app/src/workspace/rail.rs
+index 233cf547dd6bd806626037625b3f658d602378aa..d13b806a8de3c60b9b3e23f46c4d149600f3dd6d 100644
+--- a/crates/app/src/workspace/rail.rs
++++ b/crates/app/src/workspace/rail.rs
+@@ -269,8 +269,9 @@ impl Workspace {
+             .items_center()
+             .justify_center()
+             .rounded(theme::r_8())
++            .when(theme::is_luna(), |d| d.rounded(theme::r_4()).bg(theme::luna_button()))
+             .cursor_pointer()
+-            .hover(|s| s.bg(theme::wash_strong()))
++            .hover(|s| s.bg(if theme::is_luna() { theme::luna_white() } else { theme::wash_strong() }))
+             .child(icon(Icon::Sidebar, false))
+             // Below the button like Back and Forward beside it, not at the mouse (#246).
+             .tooltip_below(crate::commands::with_key(&label, "toggle_sidebar", cx))
+@@ -514,6 +515,15 @@ impl Sidebar {
+                     .child(crate::explorer::edit_layout_button())
+                     .into_any_element(),
+             };
++            let el = if theme::is_luna() && item != Item::Back {
++                div()
++                    .rounded(theme::r_4())
++                    .bg(theme::luna_button())
++                    .child(el)
++                    .into_any_element()
++            } else {
++                el
++            };
+             buttons.push(if hidden {
+                 div().opacity(0.35).child(el).into_any_element()
+             } else {
+@@ -540,6 +550,7 @@ impl Sidebar {
+             marks::mark(div(), Mark::SidebarTop)
+                 .w(theme::sidebar_full_width())
+                 .h(theme::h_bar())
++                .when(theme::is_luna(), |d| d.bg(theme::luna_title(false)))
+                 .flex_none()
+                 .flex()
+                 .items_center()
+@@ -608,16 +619,19 @@ impl Sidebar {
+                 true,
+                 crate::commands::with_key(t!("nav.back"), "go_back", cx),
+                 self.on_window(|this, _: &ClickEvent, window, cx| {
+-                    // The welcome page alone: the tab it was opened from
+-                    // (What's new, Settings) comes back and stays.
++                    // Dismissing a tab immediately activates its predecessor. Handle only the
++                    // current page, or Back from Settings can dismiss Home underneath it too.
+                     if this.welcome_open() {
+                         this.close_welcome(window, cx);
+-                        return;
++                    } else if this.settings_open() {
++                        this.close_settings(&super::settings_panel::CloseSettings, window, cx);
++                    } else if this.recycle_open() {
++                        this.close_recycle(window, cx);
++                    } else if this.home_open() {
++                        this.close_home(window, cx);
++                    } else if this.whats_new_open() {
++                        this.close_whats_new(window, cx);
+                     }
+-                    this.close_settings(&super::settings_panel::CloseSettings, window, cx);
+-                    this.close_recycle(window, cx);
+-                    this.close_home(window, cx);
+-                    this.close_whats_new(window, cx);
+                 }),
+             );
+             // The layout editor arranges it here too: over Home it found no Back (#1690).
+diff --git a/crates/app/src/workspace/recycle_page.rs b/crates/app/src/workspace/recycle_page.rs
+index 774f4805186781545b6cb308ca923736f48390e6..01629c6ec67528b1018887aa873786232f9964d4 100644
+--- a/crates/app/src/workspace/recycle_page.rs
++++ b/crates/app/src/workspace/recycle_page.rs
+@@ -250,6 +250,7 @@ impl Workspace {
+             );
+             div()
+                 .h(theme::h_bar())
++                .when(theme::is_luna(), |d| d.bg(theme::luna_title(false)))
+                 .flex_none()
+                 .flex()
+                 .items_center()
+@@ -257,7 +258,15 @@ impl Workspace {
+                 .pr(theme::s_8())
+                 .children(Self::page_lead(cx))
+                 .children(middle)
+-                .when(!pinned, |d| d.child(pin()))
++                .when(!pinned, |d| {
++                    d.child(
++                        div()
++                            .when(theme::is_luna(), |d| {
++                                d.bg(theme::luna_toolbar()).rounded(theme::r_4())
++                            })
++                            .child(pin()),
++                    )
++                })
+                 .children(Self::page_caption(window, cx))
+         });
+         Some(
+diff --git a/crates/app/src/workspace/settings_panel.rs b/crates/app/src/workspace/settings_panel.rs
+index af5b81a3819ca39400edf5aa9e57b99352a780e3..915d9abc9b3b800ddadbe8a124e2c8508c4e220e 100644
+--- a/crates/app/src/workspace/settings_panel.rs
++++ b/crates/app/src/workspace/settings_panel.rs
+@@ -391,6 +391,7 @@ fn nav_category(
+     };
+     div()
+         .id(id)
++        .debug_selector(move || format!("{}-{}", id.0, ix))
+         // The flyout repeats the list for the pointer; a screen reader has the list itself.
+         .when(!flyout, |d| {
+             d.a11y_lazy(gpui::Role::Tab, {
+@@ -480,6 +481,7 @@ impl super::sidebar::Sidebar {
+         let open = self.props.settings_open;
+         div()
+             .id("open-settings")
++            .when(theme::is_luna(), |d| d.font_weight(gpui::FontWeight::BOLD))
+             .debug_selector(|| "open-settings".to_owned())
+             .a11y(gpui::Role::Link, t!("settings.title"))
+             .relative()
+@@ -545,6 +547,9 @@ impl Workspace {
+         window: &mut Window,
+         cx: &mut Context<Self>,
+     ) {
++        if theme::is_luna() {
++            log::info!("Luna R3 settings");
++        }
+         // Already open: switch to that tab.
+         let existing = self.pages.settings.as_ref().map(|p| p.owner.clone());
+         if self.go_to_page(existing.as_ref(), window, cx) {
+@@ -1130,6 +1135,9 @@ impl SettingsPanel {
+     fn show_category(&mut self, ix: usize, cx: &mut Context<Self>) {
+         let mut changed = self.search.left(cx);
+         if self.category != ix {
++            if theme::is_luna() {
++                log::info!("Luna R3 settings category {ix}");
++            }
+             self.category = ix;
+             self.dropdown = None;
+             self.menu_editor = None;
+@@ -1221,6 +1229,7 @@ impl SettingsPanel {
+         );
+         div()
+             .h(theme::h_bar())
++            .when(theme::is_luna(), |d| d.bg(theme::luna_title(false)))
+             .flex_none()
+             .flex()
+             .items_center()
+@@ -1637,6 +1646,10 @@ impl Render for SettingsPanel {
+ /// What tests read of the Settings view.
+ #[cfg(test)]
+ impl SettingsPanel {
++    pub(crate) fn category_for_test(&self) -> (usize, usize) {
++        (self.category, PAGES.len())
++    }
++
+     pub(crate) fn accent_input_for_test(&self) -> Entity<TextInput> {
+         self.accent_input.clone()
+     }
+diff --git a/crates/app/src/workspace/settings_panel/appearance.rs b/crates/app/src/workspace/settings_panel/appearance.rs
+index 020a438767215a38af035274883fac5f4bb62d9a..a35704de85fa59f4cb91773e0e56e950a5bd21d7 100644
+--- a/crates/app/src/workspace/settings_panel/appearance.rs
++++ b/crates/app/src/workspace/settings_panel/appearance.rs
+@@ -1,4 +1,4 @@
+-//! Settings › Appearance: the theme (three tiles and the dark style under them), the accent's
++//! Settings › Appearance: the theme (four tiles and the dark style under them), the accent's
+ //! swatches, the window background (material and tint in one card) and the background image,
+ //! then the font, the interface's size and the list's density. The page's own state is the
+ //! accent and image boxes, the image's thumbnail and the installed fonts.
+@@ -50,7 +50,7 @@ pub(super) fn custom_accent(accent: Accent) -> bool {
+     )
+ }
+ 
+-/// Theme: Light, Dark or System as tiles; which dark theme they use is the line under them.
++/// Theme: Light, Dark, System or XP Luna as tiles; which dark theme they use is the line under them.
+ pub(super) fn theme(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+     let focus = &p.panel.radios[0];
+     row_over(
+@@ -75,7 +75,8 @@ pub(super) fn dark_style_options() -> [(DarkShade, Cow<'static, str>); 2] {
+ pub(super) fn dark_style(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+     sub_row_with(
+         t!("settings.dark_style"),
+-        (p.s.theme == ThemeMode::Light).then(|| t!("settings.dark_style_note")),
++        matches!(p.s.theme, ThemeMode::Light | ThemeMode::Luna)
++            .then(|| t!("settings.dark_style_note")),
+         choice(
+             "dark-style",
+             &dark_style_options(),
+@@ -255,9 +256,9 @@ fn slider_w() -> gpui::Pixels {
+ const HUE_STEP: f32 = 10.;
+ const HUE_STEPS: usize = 36;
+ 
+-/// Accent color for the hex input; defaults to Arke orange.
++/// Accent color for the hex input, using the selected theme’s default.
+ pub(super) fn accent_color(accent: Accent) -> u32 {
+-    chosen_accent(accent).unwrap_or(theme::ARKE_ACCENT)
++    chosen_accent(accent).unwrap_or_else(theme::default_accent_rgb)
+ }
+ 
+ /// The theme in words, for "Reset to default".
+@@ -265,6 +266,7 @@ pub(super) fn theme_label(mode: ThemeMode) -> Cow<'static, str> {
+     match mode {
+         ThemeMode::System => t!("settings.theme_system"),
+         ThemeMode::Light => t!("settings.theme_light"),
++        ThemeMode::Luna => Cow::Borrowed(theme::LUNA_NAME),
+         ThemeMode::Dark => t!("settings.theme_dark"),
+     }
+ }
+@@ -272,6 +274,7 @@ pub(super) fn theme_label(mode: ThemeMode) -> Cow<'static, str> {
+ /// Name of the current accent: the swatch name, or the hex value for a custom color.
+ pub(super) fn accent_label(accent: Accent) -> String {
+     match accent {
++        Accent::Arke if theme::is_luna() => format!("Luna {}", accent_name("blue")),
+         Accent::Arke => t!("accent.arke").into_owned(),
+         Accent::Windows => t!("settings.accent_windows").into_owned(),
+         Accent::Color(color) => color_label(color),
+@@ -306,7 +309,7 @@ fn accent_body(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+     let focus = &page.radios[1];
+     let held = held(focus, window);
+     let mut options: Vec<(String, Accent, gpui::Background)> = vec![(
+-        t!("accent.arke").into_owned(),
++        accent_label(Accent::Arke),
+         Accent::Arke,
+         theme::accent_default().into(),
+     )];
+diff --git a/crates/app/src/workspace/settings_panel/tiles.rs b/crates/app/src/workspace/settings_panel/tiles.rs
+index 60369533d2dba5b806086edb8df0536248b6bdfd..48f61408b71d1c79b5bcc2b05a93b22d9c4bbd3b 100644
+--- a/crates/app/src/workspace/settings_panel/tiles.rs
++++ b/crates/app/src/workspace/settings_panel/tiles.rs
+@@ -288,7 +288,7 @@ pub(in crate::workspace) fn tile_with(
+ }
+ 
+ /// The theme tiles at `size` (preview width and height), which the setup guide draws smaller:
+-/// Light, Dark, Dark gray and System.
++/// Light, Dark, Dark gray, System and XP Luna.
+ pub(in crate::workspace) fn theme_tiles(
+     s: &Settings,
+     focus: &FocusHandle,
+@@ -298,7 +298,7 @@ pub(in crate::workspace) fn theme_tiles(
+     themes(s, focus, held, size, true)
+ }
+ 
+-/// Settings › Appearance's theme tiles: Light, Dark and System only. Which dark theme Dark and
++/// Settings › Appearance's theme tiles: Light, Dark, System and XP Luna. Which dark theme Dark and
+ /// System use is a line of its own under them (`appearance::dark_style`), and the tiles show it.
+ pub(super) fn mode_tiles(
+     s: &Settings,
+@@ -376,6 +376,47 @@ fn themes(
+         ));
+     }
+     options.push((ThemeMode::System, None, t!("settings.theme_system"), system));
++    let luna = theme::luna_preview();
++    let preview = div()
++        .w(px(width))
++        .h_full()
++        .flex()
++        .flex_col()
++        .child(
++            div()
++                .h(px(12.))
++                .flex_none()
++                .flex()
++                .justify_end()
++                .items_center()
++                .pr(px(6.))
++                .bg(theme::luna_title(false))
++                .child(
++                    div()
++                        .size(px(8.))
++                        .rounded(theme::s_2())
++                        .border_1()
++                        .border_color(theme::luna_white())
++                        .bg(theme::luna_caption(true, false)),
++                ),
++        )
++        .child(div().h(px(6.)).flex_none().bg(theme::luna_toolbar()))
++        .child(div().min_h_0().flex_1().child(mini_window(
++            TileLook {
++                frame: luna.frame,
++                paper: luna.paper,
++                ink: luna.ink,
++                faint: luna.ink_faint,
++                accent: luna.accent,
++            },
++            width,
++        )));
++    options.push((
++        ThemeMode::Luna,
++        None,
++        Cow::Borrowed(theme::LUNA_NAME),
++        preview.into_any_element(),
++    ));
+     let mut picks = Vec::new();
+     let mut at = None;
+     let tiles = options
+diff --git a/crates/app/src/workspace/sidebar/layout.rs b/crates/app/src/workspace/sidebar/layout.rs
+index e24913110124400f2d7e957cecea446f3e85b7d5..c6a64f8e1a6d1325854907c583f60194d44bb161 100644
+--- a/crates/app/src/workspace/sidebar/layout.rs
++++ b/crates/app/src/workspace/sidebar/layout.rs
+@@ -427,6 +427,7 @@ impl Sidebar {
+             // density, like the other headings.
+             .h(theme::h_row_side())
+             .rounded(theme::r_8())
++            .when(theme::is_luna(), |d| d.bg(theme::luna_section()).border_1().border_color(theme::luna_field_edge()))
+             .child(super::super::tabmove::area_recorder(
+                 layout,
+                 super::super::tabmove::AreaPart::ListHead,
+diff --git a/crates/app/src/workspace/sidebar/sections.rs b/crates/app/src/workspace/sidebar/sections.rs
+index 737b98609b0890bd7a8d1ffe024cf401e9b2e34e..f37c212b6df3cf694b6e4911bf11d9932fd111fb 100644
+--- a/crates/app/src/workspace/sidebar/sections.rs
++++ b/crates/app/src/workspace/sidebar/sections.rs
+@@ -92,6 +92,7 @@ impl Sidebar {
+             .flex_none()
+             .items_center()
+             .rounded(theme::r_8())
++            .when(theme::is_luna(), |d| d.bg(theme::luna_section()).border_1().border_color(theme::luna_field_edge()).h(theme::h_row_side()))
+             .cursor_pointer()
+             // The chevron follows the title, so the heading's buttons keep the right edge and
+             // line up across sections whether or not the chevron shows.
+@@ -182,8 +183,8 @@ pub(super) fn section_label(
+         // headings rather than captions; the weight alone sets them apart from the items. The
+         // icon is plain and muted, so it marks the group without competing with the colored
+         // place icons of the rows.
+-        .text_size(theme::fs_14())
+-        .font_weight(theme::FW_STRONG)
++        .text_size(if theme::is_luna() { theme::fs_15() } else { theme::fs_14() })
++        .font_weight(if theme::is_luna() { gpui::FontWeight::BOLD } else { theme::FW_STRONG })
+         .text_color(theme::text())
+         .child(
+             svg()
+diff --git a/crates/app/src/workspace/title_bar.rs b/crates/app/src/workspace/title_bar.rs
+index 6109c2bd273a6d8b762165461f78de938ced0326..dadfbb9d03c9eef23ae54afdb8a5535a09fb1fa7 100644
+--- a/crates/app/src/workspace/title_bar.rs
++++ b/crates/app/src/workspace/title_bar.rs
+@@ -87,11 +87,16 @@ impl Workspace {
+             .items_center()
+             .gap(theme::s_8())
+             .px(theme::s_8())
++            .when(theme::is_luna(), |d| d.text_color(theme::luna_white()))
+             .child(
+                 gpui::svg()
+                     .path(icon.path())
+                     .size(theme::icon())
+-                    .text_color(theme::text_muted()),
++                    .text_color(if theme::is_luna() {
++                        theme::luna_white()
++                    } else {
++                        theme::text_muted()
++                    }),
+             )
+             .child(div().font_weight(theme::FW_STRONG).child(name))
+             .into_any_element();
+@@ -199,6 +204,7 @@ impl Workspace {
+             .flex_none()
+             .items_center()
+             .h(theme::h_bar())
++            .when(theme::is_luna(), |d| d.bg(theme::luna_title(true)))
+             .child(tabstrip::measure_width(&cells.row))
+             .children(Self::title_bands(caption_w, cx))
+             // Dropping a tab on the row past the tabs moves it to the end, as on the strip.
+@@ -277,6 +283,7 @@ impl Workspace {
+     pub(super) fn window_lead_of(ws: gpui::WeakEntity<Self>, cx: &gpui::App) -> AnyElement {
+         div()
+             .debug_selector(|| "window-lead".to_owned())
++            .when(theme::is_luna(), |d| d.rounded(theme::r_4()).bg(theme::luna_button()))
+             .flex()
+             .flex_none()
+             .items_center()
+diff --git a/crates/app/src/workspace/welcome.rs b/crates/app/src/workspace/welcome.rs
+index 26f3076d5065b348ebd9560df60e52176d1b06a9..0207cb9e6877333ee16734c1dd9e48213cebfd05 100644
+--- a/crates/app/src/workspace/welcome.rs
++++ b/crates/app/src/workspace/welcome.rs
+@@ -401,6 +401,7 @@ fn theme_name(s: &Settings) -> Cow<'static, str> {
+     match s.theme {
+         ThemeMode::System => t!("settings.theme_system"),
+         ThemeMode::Light => t!("settings.theme_light"),
++        ThemeMode::Luna => Cow::Borrowed(theme::LUNA_NAME),
+         ThemeMode::Dark if s.dark_shade == DarkShade::Gray => t!("settings.theme_gray"),
+         ThemeMode::Dark => t!("settings.theme_dark"),
+     }
+@@ -1587,6 +1588,7 @@ impl Workspace {
+             .filter(|p| self.shows(&p.owner))?;
+         let top_bar = div()
+             .h(theme::h_bar())
++            .when(theme::is_luna(), |d| d.bg(theme::luna_title(false)))
+             .flex_none()
+             .flex()
+             .items_center()
+@@ -1599,11 +1601,16 @@ impl Workspace {
+                     .items_center()
+                     .gap(theme::s_8())
+                     .px(theme::s_8())
++                    .when(theme::is_luna(), |d| d.text_color(theme::luna_white()))
+                     .child(
+                         svg()
+                             .path(Icon::Explorer.path())
+                             .size(theme::icon())
+-                            .text_color(theme::text_muted()),
++                            .text_color(if theme::is_luna() {
++                                theme::luna_white()
++                            } else {
++                                theme::text_muted()
++                            }),
+                     )
+                     .child(
+                         div()
+diff --git a/crates/app/src/workspace/whats_new_page.rs b/crates/app/src/workspace/whats_new_page.rs
+index 65571719a9cfc98f7913d6a8b88ecd6e733c7fce..b33d27693617cd00c0295eb8a2a70fa5ea463e26 100644
+--- a/crates/app/src/workspace/whats_new_page.rs
++++ b/crates/app/src/workspace/whats_new_page.rs
+@@ -1331,6 +1331,7 @@ impl Workspace {
+             .filter(|p| self.shows(&p.owner))?;
+         let top_bar = div()
+             .h(theme::h_bar())
++            .when(theme::is_luna(), |d| d.bg(theme::luna_title(false)))
+             .flex_none()
+             .flex()
+             .items_center()
+@@ -1344,11 +1345,16 @@ impl Workspace {
+                     .items_center()
+                     .gap(theme::s_8())
+                     .px(theme::s_8())
++                    .when(theme::is_luna(), |d| d.text_color(theme::luna_white()))
+                     .child(
+                         svg()
+                             .path(Icon::Bolt.path())
+                             .size(theme::icon())
+-                            .text_color(theme::text_muted()),
++                            .text_color(if theme::is_luna() {
++                                theme::luna_white()
++                            } else {
++                                theme::text_muted()
++                            }),
+                     )
+                     .child(
+                         div()
+diff --git a/crates/ui/src/components/field.rs b/crates/ui/src/components/field.rs
+index 31648917e65e92a38140e27ab97873f9e8dee381..1b3c4f4300aad1a3cd833030e5df661e8a9b275a 100644
+--- a/crates/ui/src/components/field.rs
++++ b/crates/ui/src/components/field.rs
+@@ -17,13 +17,22 @@ pub fn field_frame(focused: bool) -> Div {
+         .px(theme::s_8())
+         .flex()
+         .items_center()
+-        .rounded(theme::r_8())
++        .rounded(if theme::is_luna() {
++            theme::r_4()
++        } else {
++            theme::r_8()
++        })
+         .border_1()
+         .when(focused, |d| {
+             d.bg(theme::surface()).border_color(theme::signal_line())
+         })
+         .when(!focused, |d| {
+-            d.bg(theme::wash()).border_color(theme::line())
++            if theme::is_luna() {
++                d.bg(theme::surface())
++                    .border_color(theme::luna_field_edge())
++            } else {
++                d.bg(theme::wash()).border_color(theme::line())
++            }
+         })
+ }
+ 
+@@ -39,6 +48,8 @@ pub fn field(input: &Entity<TextInput>, window: &Window, cx: &App) -> Div {
+ pub fn search_field(focused: bool, typed: bool) -> (Rgba, Rgba) {
+     if focused {
+         (theme::surface(), theme::signal_line())
++    } else if theme::is_luna() {
++        (theme::surface(), theme::luna_field_edge())
+     } else if typed {
+         (theme::wash(), theme::line_strong())
+     } else {
+@@ -57,7 +68,11 @@ pub fn search_frame(focused: bool, typed: bool) -> Div {
+         .flex()
+         .items_center()
+         .gap(theme::s_6())
+-        .rounded(theme::r_8())
++        .rounded(if theme::is_luna() {
++            theme::r_4()
++        } else {
++            theme::r_8()
++        })
+         .border_1()
+         .bg(fill)
+         .border_color(line)
+diff --git a/crates/ui/src/components/icon_button.rs b/crates/ui/src/components/icon_button.rs
+index 12e9bb99eba3364982e6e5ef2939ff8d2fc290fc..ca6ed1d001a1fda8828f5c10ebc95b6f655c5cff 100644
+--- a/crates/ui/src/components/icon_button.rs
++++ b/crates/ui/src/components/icon_button.rs
+@@ -177,6 +177,15 @@ impl IconButton {
+     /// The button as the `div` it draws, for what the app adds itself (a tooltip below it, a
+     /// toolbar's key handling). A click handler added to it runs even while disabled.
+     pub fn into_div(self) -> Stateful<Div> {
++        self.into_div_with_states(None)
++    }
++
++    /// Build a button with custom (hover, pressed) backgrounds. Set the styles here:
++    /// GPUI rejects a second hover style on the div, even before the mouse moves.
++    pub fn into_div_with_states(
++        self,
++        states: Option<(gpui::Background, gpui::Background)>,
++    ) -> Stateful<Div> {
+         let Self {
+             id,
+             icon,
+@@ -197,16 +206,25 @@ impl IconButton {
+         } = self;
+         let enabled = !disabled;
+         let (side, radius, icon_size) = size.metrics();
++        let icon_size = if states.is_some() {
++            theme::s_20()
++        } else {
++            icon_size
++        };
+         let selector = selector.unwrap_or_else(|| id.to_string());
+         // The icon follows the button's pointer state: it lights up while the button is pressed,
+         // and a quiet one's under the pointer too; a danger one's turns red instead.
+         let group = enabled.then(|| SharedString::from(format!("icon-button-{selector}")));
+-        let lit = if danger {
++        let lit = if states.is_some() {
++            theme::luna_white()
++        } else if danger {
+             theme::danger()
+         } else {
+             theme::text()
+         };
+-        let color = if disabled {
++        let color = if disabled && states.is_some() {
++            theme::luna_white()
++        } else if disabled {
+             theme::text_disabled()
+         } else if selected {
+             theme::text()
+@@ -230,15 +248,17 @@ impl IconButton {
+             .focus_visible(|s| s.shadow(theme::focus_ring()))
+             .when(selected, |d| d.bg(theme::wash_strong()))
+             .when(enabled, |d| {
++                let (hover, pressed) = states.unwrap_or_else(|| {
++                    let hover = if quiet {
++                        theme::wash()
++                    } else {
++                        theme::wash_strong()
++                    };
++                    (hover.into(), theme::wash_strong().into())
++                });
+                 d.cursor_pointer()
+-                    .hover(move |s| {
+-                        s.bg(if quiet {
+-                            theme::wash()
+-                        } else {
+-                            theme::wash_strong()
+-                        })
+-                    })
+-                    .active(|s| s.bg(theme::wash_strong()))
++                    .hover(|s| s.bg(hover))
++                    .active(|s| s.bg(pressed))
+                     .when_some(on_click, |d, handler| {
+                         d.on_click(move |event, window, cx| handler(event, window, cx))
+                     })
+diff --git a/crates/ui/src/theme.rs b/crates/ui/src/theme.rs
+index 49db23f5db7547135078458cd3b5ed716366dfc6..0bedb12fbb66d75f2e0bc8bae992263c5a8d3f00 100644
+--- a/crates/ui/src/theme.rs
++++ b/crates/ui/src/theme.rs
+@@ -109,6 +109,9 @@ pub trait UiFont: gpui::Styled + Sized {
+         let style = self.text_style();
+         style.font_family = Some(ui_font());
+         style.font_features = Some(ui_font_features());
++        if is_luna() && style.font_weight.is_none() {
++            style.font_weight = Some(FontWeight::MEDIUM);
++        }
+         self
+     }
+ }
+@@ -122,7 +125,11 @@ pub fn ui_font_at(weight: FontWeight) -> gpui::Font {
+         family: ui_font(),
+         features: ui_font_features(),
+         fallbacks: None,
+-        weight,
++        weight: if is_luna() && weight == FontWeight::NORMAL {
++            FontWeight::MEDIUM
++        } else {
++            weight
++        },
+         style: gpui::FontStyle::Normal,
+     }
+ }
+@@ -353,6 +360,9 @@ pub fn paper_gap() -> Pixels {
+ /// The paper's corner radius. It shrinks with [`paper_gap`] so the paper's corner keeps close to
+ /// the window's own (8 px) corner; a large radius in a thin gap looks loose.
+ pub fn r_paper() -> Pixels {
++    if is_luna() {
++        return r_8();
++    }
+     by_room(6., 8., 12.)
+ }
+ 
+@@ -376,6 +386,9 @@ pub fn row_wash_inset() -> Pixels {
+ /// Corner radius of a list row's highlight. A compact row's highlight (19 px) takes a smaller one
+ /// so its sides keep some straight edge, as a standard row's do.
+ pub fn r_row() -> Pixels {
++    if is_luna() {
++        return by_room(4., 6., 6.);
++    }
+     by_room(6., 8., 8.)
+ }
+ 
+@@ -744,6 +757,30 @@ pub(crate) const LIGHT: Palette = Palette {
+     kind_c: 0.15,
+ };
+ 
++/// The name shown in the theme picker and in the setup guide.
++pub const LUNA_NAME: &str = "XP Luna";
++const LUNA_BLUE: u32 = 0x0000_4cb5;
++
++// A light theme, packaged with a solid background. Keep file names and their metadata dark even when selected:
++// file rows can also contain custom label colors, icons and quick actions.
++const LUNA: Palette = Palette {
++    ground: hex(0xccd9f9),
++    surface: hex(0xffffff),
++    overlay: hex(0xffffff),
++    ink: hex(0x080b20),
++    signal: hex(LUNA_BLUE),
++    danger: hex(0xb52c14),
++    danger_surface: hex(0xffe3da),
++    synced: hex(0x237a16),
++    a_muted: 0.95,
++    a_subtle: 0.88,
++    a_line: 0.22,
++    a_line_strong: 0.51,
++    a_signal_wash: 0.14,
++    a_selected: 0.26,
++    ..LIGHT
++};
++
+ /// Dark: a near-black ground with small steps up for paper and floating layers, and text well
+ /// below white (like Linear), so the window stays calm and only what matters is bright. The text
+ /// roles still meet their targets. Contrast on surface/ground: muted 7.2/7.6, subtle 4.6/4.8,
+@@ -825,6 +862,7 @@ const GRAY_SHADE: DarkShade = DarkShade {
+ };
+ 
+ static IS_DARK: AtomicBool = AtomicBool::new(false);
++static IS_LUNA: AtomicBool = AtomicBool::new(false);
+ /// The dark theme uses the gray shade ([`GRAY`]) instead of the near-black one ([`DARK`]).
+ static DARK_GRAY: AtomicBool = AtomicBool::new(false);
+ static MICA: AtomicBool = AtomicBool::new(false);
+@@ -895,14 +933,14 @@ pub fn set_accent(color: Option<u32>) -> bool {
+         None => [NO_ACCENT; 4],
+         Some(rgb) => {
+             let color = hex(rgb & 0x00ff_ffff);
+-            let (light, on_light) = accent_for(color, &LIGHT);
++            let (light, on_light) = accent_for(color, light_palette());
+             let (dark, on_dark) = accent_for(color, dark_palette());
+             [pack(light), pack(on_light), pack(dark), pack(on_dark)]
+         }
+     };
+     let strengths = |of: fn(&Palette) -> f32| match color {
+         None => [NO_ACCENT; 2],
+-        Some(_) => [(values[0], &LIGHT), (values[2], dark_palette())]
++        Some(_) => [(values[0], light_palette()), (values[2], dark_palette())]
+             .map(|(signal, palette)| wash_strength(hex(signal), palette, of(palette)).to_bits()),
+     };
+     for (slots, of) in [
+@@ -926,6 +964,15 @@ pub fn set_accent(color: Option<u32>) -> bool {
+ /// Default accent (Arke orange) as it appears in the light theme, for the settings swatches and hex input.
+ pub const ARKE_ACCENT: u32 = 0x00c2_410c;
+ 
++/// Untinted default accent for the background and custom color editor.
++pub fn default_accent_rgb() -> u32 {
++    if IS_LUNA.load(Ordering::Relaxed) {
++        LUNA_BLUE
++    } else {
++        ARKE_ACCENT
++    }
++}
++
+ /// Signal color actually used for `color` in the current theme. Swatches use it so they match the result.
+ pub fn accent_preview(color: u32) -> Rgba {
+     accent_for(hex(color & 0x00ff_ffff), p()).0
+@@ -1128,7 +1175,7 @@ pub fn set_tint(color: Option<u32>) -> bool {
+         Some(rgb) => {
+             let color = hex(rgb & 0x00ff_ffff);
+             [
+-                pack(tint_for(color, &LIGHT)),
++                pack(tint_for(color, light_palette())),
+                 pack(tint_for(color, dark_palette())),
+             ]
+         }
+@@ -1139,7 +1186,7 @@ pub fn set_tint(color: Option<u32>) -> bool {
+             let color = hex(rgb & 0x00ff_ffff);
+             let like = |base: Rgba| pack(tint_like(color, base, PAPER_TINT_CHROMA));
+             [
+-                like(LIGHT.surface),
++                like(light_palette().surface),
+                 like(dark_palette().surface),
+                 like(hex(MICA_PAPER_LIGHT)),
+                 like(hex(dark_shade().mica_paper)),
+@@ -1193,6 +1240,17 @@ pub struct ModePreview {
+     pub accent: Rgba,
+ }
+ 
++/// The base colors for the Luna preview, also when the app is dark.
++pub fn luna_preview() -> ModePreview {
++    ModePreview {
++        frame: LUNA.ground,
++        paper: LUNA.surface,
++        ink: LUNA.ink,
++        ink_faint: alpha(LUNA.ink, 0.5),
++        accent: LUNA.signal,
++    }
++}
++
+ /// Colors for a theme tile: light, or dark in the near-black or `gray` shade. The stored tint and
+ /// accent are worked out for the shade in use, so the other dark tile shows its plain palette
+ /// with the accent.
+@@ -1331,8 +1389,32 @@ fn dark_shade() -> &'static DarkShade {
+     }
+ }
+ 
++/// Toggle the Luna light palette without overwriting any saved color preferences.
++pub fn set_luna(enabled: bool) {
++    if IS_LUNA.swap(enabled, Ordering::Relaxed) != enabled {
++        touch();
++    }
++}
++
++/// Whether Luna is currently visible.
++pub fn is_luna() -> bool {
++    IS_LUNA.load(Ordering::Relaxed) && !is_dark()
++}
++
++fn light_palette() -> &'static Palette {
++    if IS_LUNA.load(Ordering::Relaxed) {
++        &LUNA
++    } else {
++        &LIGHT
++    }
++}
++
+ fn p() -> &'static Palette {
+-    if is_dark() { dark_palette() } else { &LIGHT }
++    if is_dark() {
++        dark_palette()
++    } else {
++        light_palette()
++    }
+ }
+ 
+ const fn alpha(c: Rgba, a: f32) -> Rgba {
+@@ -1361,6 +1443,72 @@ fn mix(base: Rgba, other: Rgba, t: f32) -> Rgba {
+ 
+ // --- Semantic: surfaces ---
+ 
++fn gradient(angle: f32, start: u32, end: u32) -> gpui::Background {
++    gpui::linear_gradient(
++        angle,
++        gpui::linear_color_stop(hex(start), 0.),
++        gpui::linear_color_stop(hex(end), 1.),
++    )
++}
++
++/// Blue enamel across the top of the window. Use a lighter stop for rows carrying dark tab text.
++pub fn luna_title(tabs: bool) -> gpui::Background {
++    if tabs {
++        gradient(180., 0xeaf3ff, 0xa9c9fd)
++    } else {
++        gradient(180., 0x005df3, 0x0431b3)
++    }
++}
++
++/// Caption symbols and labels over the blue enamel.
++pub fn luna_white() -> Rgba {
++    hex(0xffffff)
++}
++
++/// Window control faces use a fixed white glyph even with a custom accent.
++pub fn luna_caption(close: bool, hot: bool) -> gpui::Background {
++    match (close, hot) {
++        (true, false) => gradient(155., 0xff825b, 0xd22908),
++        (true, true) => gradient(155., 0xff996b, 0xf23909),
++        (false, false) => gradient(155., 0x63a6ff, 0x003bd4),
++        (false, true) => gradient(155., 0x67aaff, 0x0048c1),
++    }
++}
++
++/// Explorer's green Back arrow button.
++pub fn luna_back(hot: bool) -> gpui::Background {
++    if hot {
++        gradient(165., 0x5dcf46, 0x078722)
++    } else {
++        gradient(165., 0x46bd38, 0x087b19)
++    }
++}
++
++/// No history yet. Keep a visibly muted green disc and the disabled control semantics.
++pub fn luna_back_disabled() -> gpui::Background {
++    gradient(165., 0xc0e4af, 0x83bd81)
++}
++
++/// The smaller cream buttons sit directly on the blue title bar.
++pub fn luna_button() -> gpui::Background {
++    gradient(180., 0xfffae7, 0xf2ddab)
++}
++
++/// XP's warm button face on command bars and the status line.
++pub fn luna_toolbar() -> gpui::Background {
++    gradient(180., 0xfdf9ef, 0xf5edd7)
++}
++
++/// Section headings echo the Explorer task pane.
++pub fn luna_section() -> gpui::Background {
++    gradient(180., 0xecf2ff, 0xbdcef7)
++}
++
++/// Recessed edge of the white address and search fields.
++pub fn luna_field_edge() -> Rgba {
++    hex(0x849fcf)
++}
++
+ /// Frame the sidebar and top bar are drawn on. Nearly transparent under Mica, with a slight scrim
+ /// so text stays readable on bright wallpapers.
+ pub fn frame() -> Rgba {
+@@ -1422,6 +1570,9 @@ const HERE_LIFT_DARK: f32 = 0.07;
+ /// The edge of [`here_fill`]: the hairline in the light theme; a little stronger in the dark one
+ /// (12% ink, the hairline's 8%), so the active tab's outline shows on the dark frame (#1150).
+ pub fn here_line() -> Rgba {
++    if is_luna() {
++        return luna_field_edge();
++    }
+     if is_dark() {
+         alpha(p().ink, 0.12)
+     } else {
+@@ -1453,6 +1604,9 @@ pub fn paper() -> Rgba {
+ /// Selected items in navigation-style lists (sidebar, recycle bin rows, settings pages): a
+ /// neutral wash strong enough to read at a glance on its own.
+ pub fn selection() -> Rgba {
++    if is_luna() {
++        return alpha(signal(), 0.15);
++    }
+     alpha(
+         p().ink,
+         if is_dark() {
+@@ -1468,7 +1622,10 @@ pub fn selection() -> Rgba {
+ /// so the active pane stands out in split view. Stronger than [`signal_wash`] in the dark theme
+ /// (#1308).
+ pub fn list_selection(focused: bool) -> Rgba {
+-    if focused {
++    if focused && is_luna() && accent(0).is_none() {
++        // Blue selection sampled from the reference on white paper. Preserve user accents.
++        alpha(hex(0x0059c5), 0.26)
++    } else if focused {
+         accent_over(&ACCENT_SELECTED, p().a_selected)
+     } else {
+         wash_strong()
+@@ -1638,12 +1795,18 @@ pub fn line_strong() -> Rgba {
+ /// Under the pointer: outlined and quiet buttons, quiet icon buttons, menu and list rows, a toggle
+ /// that is off. Also a text box's fill at rest.
+ pub fn wash() -> Rgba {
++    if is_luna() {
++        return alpha(hex(0x316ac5), 0.10);
++    }
+     alpha(p().ink, p().a_wash)
+ }
+ /// Pressed: outlined, subtle and quiet buttons, icon buttons, menu rows, a toggle that is off.
+ /// Also under the pointer where the light [`wash`] would vanish (icon buttons in a bar, subtle
+ /// buttons), a toggle that is on, the row the arrow keys are on and an unfocused selection.
+ pub fn wash_strong() -> Rgba {
++    if is_luna() {
++        return alpha(hex(0x396098), 0.17);
++    }
+     alpha(p().ink, p().a_wash_strong)
+ }
+ 
+@@ -1672,6 +1835,9 @@ fn accent_over(slots: &[AtomicU32; 2], arke: f32) -> Rgba {
+ /// The keyboard cursor of the list and the tree, and a focused text box's edge. A control with
+ /// the keyboard focus shows [`focus_ring`] instead.
+ pub fn signal_line() -> Rgba {
++    if is_luna() {
++        return signal();
++    }
+     alpha(signal(), 0.55)
+ }
+ /// A faint wash of the accent over controls that stay readable through it (the layout
+@@ -2228,6 +2394,25 @@ pub(crate) fn to_oklch(color: Rgba) -> (f32, f32, f32) {
+ 
+ #[cfg(test)]
+ mod tests {
++    #[test]
++    fn luna_readability() {
++        let selected = mix(LUNA.surface, hex(0x0059c5), 0.26);
++        for bg in [
++            LUNA.surface,
++            LUNA.ground,
++            selected,
++            hex(0xf5edd7),
++            hex(0xbdcef7),
++        ] {
++            assert!(contrast(LUNA.ink, bg) >= 7.);
++            assert!(contrast(alpha(LUNA.ink, LUNA.a_subtle), bg) >= 4.5);
++        }
++        assert!(contrast(selected, LUNA.surface) >= 1.3);
++        for blue in [0x005df3, 0x0431b3, LUNA_BLUE] {
++            assert!(contrast(hex(0xffffff), hex(blue)) >= 4.5);
++        }
++    }
++
+     use super::*;
+ 
+     /// Inner corners follow the outer ones: a menu's rows, inset from its sides, round off with
+@@ -2322,6 +2507,7 @@ mod tests {
+         // Read the palettes directly instead of the global mode and accent, which other tests change concurrently.
+         let shades = [
+             (false, &LIGHT, 0.10),
++            (false, &LUNA, 0.15),
+             (true, &DARK, BLACK_SHADE.selection),
+             (true, &GRAY, GRAY_SHADE.selection),
+         ];
+diff --git a/third_party/gpui-pre-windows/src/directx_renderer.rs b/third_party/gpui-pre-windows/src/directx_renderer.rs
+index 59b038517004d9e1a22fdfc72ee49cd933b9502f..3c9ccaf43f15181e1eb9da1f538ecf113ba106d7 100644
+--- a/third_party/gpui-pre-windows/src/directx_renderer.rs
++++ b/third_party/gpui-pre-windows/src/directx_renderer.rs
+@@ -2297,10 +2297,10 @@ pub(crate) mod shader_resources {
+     #[cfg(debug_assertions)]
+     use windows::{
+         Win32::Graphics::Direct3D::{
+-            Fxc::{D3DCOMPILE_DEBUG, D3DCOMPILE_SKIP_OPTIMIZATION, D3DCompileFromFile},
++            Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile},
+             ID3DBlob,
+         },
+-        core::{HSTRING, PCSTR},
++        core::PCSTR,
+     };
+ 
+     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+@@ -2394,10 +2394,6 @@ pub(crate) mod shader_resources {
+     #[cfg(debug_assertions)]
+     pub(super) fn build_shader_blob(entry: ShaderModule, target: ShaderTarget) -> Result<ID3DBlob> {
+         unsafe {
+-            use windows::Win32::Graphics::{
+-                Direct3D::ID3DInclude, Hlsl::D3D_COMPILE_STANDARD_FILE_INCLUDE,
+-            };
+-
+             let entry = format!(
+                 "{}_{}\0",
+                 entry.as_str(),
+@@ -2413,25 +2409,20 @@ pub(crate) mod shader_resources {
+ 
+             let mut compile_blob = None;
+             let mut error_blob = None;
+-            let shader_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+-                .join("src/shaders.hlsl")
+-                .canonicalize()?;
+-
+-            let entry_point = PCSTR::from_raw(entry.as_ptr());
+-            let target_cstr = PCSTR::from_raw(target.as_ptr());
+-
+-            // really dirty trick because winapi bindings are unhappy otherwise
+-            let include_handler = &std::mem::transmute::<usize, ID3DInclude>(
+-                D3D_COMPILE_STANDARD_FILE_INCLUDE as usize,
++            // Luna portable build: do not depend on the developer's checkout at run time.
++            let shader = include_str!("shaders.hlsl").replace(
++                r#"#include "alpha_correction.hlsl""#,
++                include_str!("alpha_correction.hlsl"),
+             );
+-
+-            let ret = D3DCompileFromFile(
+-                &HSTRING::from(shader_path.to_str().unwrap()),
++            let ret = D3DCompile(
++                shader.as_ptr().cast(),
++                shader.len(),
++                PCSTR::null(),
++                None,
+                 None,
+-                include_handler,
+-                entry_point,
+-                target_cstr,
+-                D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION,
++                PCSTR::from_raw(entry.as_ptr()),
++                PCSTR::from_raw(target.as_ptr()),
++                D3DCOMPILE_OPTIMIZATION_LEVEL3,
+                 0,
+                 &mut compile_blob,
+                 Some(&mut error_blob),
+diff --git a/third_party/gpui-pre/src/app/test_context.rs b/third_party/gpui-pre/src/app/test_context.rs
+index fb3a05fb8570f4dde710c7ebf0b9264ce82af3e8..32e10fe9fdd673e457ac92b88d2f9d8cebfc0c88 100644
+--- a/third_party/gpui-pre/src/app/test_context.rs
++++ b/third_party/gpui-pre/src/app/test_context.rs
+@@ -157,6 +157,30 @@ impl TestAppContext {
+         )
+     }
+ 
++    /// Snapshot test with real text, rasterization, and app icons. Ordinary tests keep
++    /// the no-op renderer and require neither a GPU nor a display.
++    pub fn for_snapshot(
++        text: Arc<dyn PlatformTextSystem>,
++        renderer: fn() -> anyhow::Result<Option<Box<dyn crate::PlatformHeadlessRenderer>>>,
++        assets: impl crate::AssetSource,
++    ) -> Self {
++        let dispatcher = TestDispatcher::new(0);
++        let shared = Arc::new(dispatcher.clone());
++        let bg = BackgroundExecutor::new(shared.clone());
++        let fg = ForegroundExecutor::new(shared);
++        let platform = TestPlatform::with_platform(
++            bg.clone(), fg.clone(), text, Some(Box::new(renderer)),
++        );
++        let result = Self::build_with_platform(dispatcher, None, bg, fg, platform);
++        let assets = Arc::new(assets);
++        {
++            let mut app = result.app.borrow_mut();
++            app.asset_source = assets.clone();
++            app.svg_renderer = crate::SvgRenderer::new(assets);
++        }
++        result
++    }
++
+     /// Creates a test context backed by the provided platform text system.
+     pub fn build_with_text_system(
+         dispatcher: TestDispatcher,

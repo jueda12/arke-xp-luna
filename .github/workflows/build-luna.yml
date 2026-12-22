@@ -1,0 +1,186 @@
+name: Build Arke XP Luna
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: 'Upstream tag or commit (leave empty for latest official release)'
+        required: false
+        default: ''
+      force:
+        description: 'Rebuild and overwrite even if release already exists'
+        type: boolean
+        default: false
+      run_tests:
+        description: 'Run Luna unit tests after build'
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - 'patches/XP-Luna.patch'
+      - 'patches/upstream-commit.txt'
+      - '.github/workflows/build-luna.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-arke-xp-luna
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.resolve.outputs.should_build }}
+      upstream_ref: ${{ steps.resolve.outputs.upstream_ref }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve target upstream ref and check existing release
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.upstream_ref }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_REF" ]; then
+            UPSTREAM_REF="$INPUT_REF"
+          else
+            UPSTREAM_REF=$(gh api repos/Koimsurai/Arke/releases/latest --jq '.tag_name')
+          fi
+          SAFE_REF=$(echo "$UPSTREAM_REF" | tr '/ ' '--')
+          RELEASE_TAG="${SAFE_REF}-luna"
+
+          SHOULD_BUILD="true"
+          if [ "$INPUT_FORCE" != "true" ] && [ "${{ github.event_name }}" != "push" ]; then
+            if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+              echo "Release $RELEASE_TAG already exists, skipping build."
+              SHOULD_BUILD="false"
+            fi
+          fi
+
+          echo "upstream_ref=$UPSTREAM_REF" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "should_build=$SHOULD_BUILD" >> "$GITHUB_OUTPUT"
+          echo "Resolved: upstream_ref=$UPSTREAM_REF release_tag=$RELEASE_TAG should_build=$SHOULD_BUILD"
+
+  build:
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout kit
+        uses: actions/checkout@v4
+        with:
+          path: kit
+
+      - name: Clone upstream Koimsurai/Arke
+        shell: bash
+        env:
+          UPSTREAM_REF: ${{ needs.check.outputs.upstream_ref }}
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/Koimsurai/Arke.git src
+          git -C src checkout --force "$UPSTREAM_REF"
+          ACTUAL_COMMIT=$(git -C src rev-parse HEAD)
+          KNOWN_COMMIT=$(tr -d '\r\n ' < kit/patches/upstream-commit.txt)
+          echo "ACTUAL_COMMIT=$ACTUAL_COMMIT" >> "$GITHUB_ENV"
+          echo "KNOWN_COMMIT=$KNOWN_COMMIT" >> "$GITHUB_ENV"
+          echo "Checked out $UPSTREAM_REF ($ACTUAL_COMMIT); patch baseline is $KNOWN_COMMIT"
+
+      - name: Apply XP-Luna patch
+        id: apply
+        shell: bash
+        run: |
+          set -euo pipefail
+          PATCH_PATH="$PWD/kit/patches/XP-Luna.patch"
+          if ! git -C src apply --3way --whitespace=nowarn "$PATCH_PATH"; then
+            echo "::error::XP-Luna.patch failed to apply cleanly to ${{ needs.check.outputs.upstream_ref }}. Manual rebase needed."
+            git -C src status -s || true
+            exit 1
+          fi
+          echo "Patch applied cleanly!"
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+          shared-key: arke-luna-x64
+
+      - name: Build Arke XP Luna (Windows x64)
+        shell: pwsh
+        env:
+          ARKE_COMMIT: ${{ needs.check.outputs.release_tag }}
+        run: |
+          Set-Location src
+          $buildArgs = @('build', '--release', '--bin', 'arke', '--target', 'x86_64-pc-windows-msvc')
+          if ($env:ACTUAL_COMMIT -eq $env:KNOWN_COMMIT) {
+            $buildArgs = @('build', '--locked', '--release', '--bin', 'arke', '--target', 'x86_64-pc-windows-msvc')
+          }
+          Write-Host "Running: cargo $($buildArgs -join ' ')"
+          & cargo @buildArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Luna unit tests
+        if: ${{ inputs.run_tests != false }}
+        shell: pwsh
+        run: |
+          Set-Location src
+          $tests = @(
+            @('-p', 'arke-ui', '--lib', 'luna_readability'),
+            @('-p', 'arke-ui', '--lib', 'text_roles_meet_contrast_targets'),
+            @('-p', 'arke-app', '--lib', 'luna_portable_profile_round_trip')
+          )
+          foreach ($t in $tests) {
+            Write-Host "Testing: cargo test $($t -join ' ')"
+            & cargo test @t
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Prepare release assets
+        shell: pwsh
+        env:
+          UPSTREAM_REF: ${{ needs.check.outputs.upstream_ref }}
+          RELEASE_TAG: ${{ needs.check.outputs.release_tag }}
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $exeSrc = 'src\target\x86_64-pc-windows-msvc\release\arke.exe'
+          if (-not (Test-Path -LiteralPath $exeSrc)) { throw "Built executable not found: $exeSrc" }
+          $exeDst = 'dist\arke.exe'
+          Copy-Item -LiteralPath $exeSrc -Destination $exeDst -Force
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exeDst).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath 'dist\arke.exe.sha256' -Value "$hash  arke.exe" -Encoding ascii
+          $meta = [ordered]@{
+            release_tag     = $env:RELEASE_TAG
+            upstream_ref    = $env:UPSTREAM_REF
+            upstream_commit = $env:ACTUAL_COMMIT
+            sha256          = $hash
+            built_at_utc    = (Get-Date).ToUniversalTime().ToString('o')
+          }
+          $meta | ConvertTo-Json | Set-Content -LiteralPath 'dist\release-meta.json' -Encoding utf8
+          Get-ChildItem dist
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.check.outputs.release_tag }}
+          UPSTREAM_REF: ${{ needs.check.outputs.upstream_ref }}
+        run: |
+          set -euo pipefail
+          NOTES="Automated Windows x64 build of Arke XP Luna based on Koimsurai/Arke \`${UPSTREAM_REF}\` (\`${ACTUAL_COMMIT:0:12}\`)."
+          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/arke.exe dist/arke.exe.sha256 dist/release-meta.json --clobber --repo "${{ github.repository }}"
+            gh release edit "$RELEASE_TAG" --notes "$NOTES" --latest --repo "${{ github.repository }}"
+          else
+            gh release create "$RELEASE_TAG" dist/arke.exe dist/arke.exe.sha256 dist/release-meta.json \
+              --title "Arke XP Luna (${UPSTREAM_REF})" \
+              --notes "$NOTES" \
+              --latest \
+              --repo "${{ github.repository }}"
+          fi
