@@ -1,8 +1,8 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index e8de21ea8cbbfc0d2a1061936f8db3d1a975453a..24e51a38b9c383fbc78af1238453a2147cf5c091 100644
+index e4821706f5eae12f09c539b9df8077623513caf8..62f5478abf210ea5e7599038ebd332990f1ef74d 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -3305,6 +3305,7 @@ dependencies = [
+@@ -3311,6 +3311,7 @@ dependencies = [
   "gpui-pre-linux",
   "gpui-pre-macos",
   "gpui-pre-web",
@@ -10,7 +10,7 @@ index e8de21ea8cbbfc0d2a1061936f8db3d1a975453a..24e51a38b9c383fbc78af1238453a214
   "gpui-pre-windows",
  ]
  
-@@ -3409,6 +3410,7 @@ dependencies = [
+@@ -3415,6 +3416,7 @@ dependencies = [
   "gpui-pre",
   "gpui-pre-collections",
   "gpui-pre-util",
@@ -19,11 +19,11 @@ index e8de21ea8cbbfc0d2a1061936f8db3d1a975453a..24e51a38b9c383fbc78af1238453a214
   "js-sys",
   "log",
 diff --git a/crates/app/Cargo.toml b/crates/app/Cargo.toml
-index 5a5d67a380e47e7a6cfe68e809eb149a916366a0..2fc9a0a9c85f9887d39951a3fc524990871e7efe 100644
+index a1bcf88d610940bc32f0485f791638484c57c58a..4bf8c4930030ad339c4d03111795e3fb726bcea6 100644
 --- a/crates/app/Cargo.toml
 +++ b/crates/app/Cargo.toml
-@@ -103,6 +103,7 @@ features = [
- ]
+@@ -114,6 +114,7 @@ getrandom_03 = { package = "getrandom", version = "0.3", features = ["wasm_js"]
+ getrandom_04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
  
  [features]
 +luna-snapshot = ["gpui_platform/test-support"]
@@ -44,10 +44,10 @@ index 7371ece672277273e72a13562ca78aa794dc4a9c..9be7a5c38393e88154c8260a7d572b7e
        VALUE "InternalName", "arke"
        VALUE "OriginalFilename", "arke.exe"
 diff --git a/crates/app/build.rs b/crates/app/build.rs
-index da9b7655824d1873556d6bf05c90108252448d62..79d6d17ab8b390d042a03d23ab8bf0b14cb6af50 100644
+index d173490ad260293e40c88dc1605d998852a9edc2..242c9677e7c2f0114d2131e335605db6add8737e 100644
 --- a/crates/app/build.rs
 +++ b/crates/app/build.rs
-@@ -312,6 +312,15 @@ fn common_dir(git: &Path) -> PathBuf {
+@@ -315,6 +315,15 @@ fn common_dir(git: &Path) -> PathBuf {
  }
  
  fn main() {
@@ -64,7 +64,7 @@ index da9b7655824d1873556d6bf05c90108252448d62..79d6d17ab8b390d042a03d23ab8bf0b1
      // stand-ins that answer "unsupported" (`platform/unported.rs`), enough for CI to check that
      // shared code builds there, not for an app that works. `ARKE_UNPORTED=1` builds it anyway.
 diff --git a/crates/app/src/crashlog.rs b/crates/app/src/crashlog.rs
-index 91ad751ba43120e9797355ffbd4cb65bef989c44..0d15937a5abe2d0e727431a7e591eb438bb1742b 100644
+index 752eb1c1c9c5b2d3cc881263ed8722ca197b0603..93bff3d0a0fef6d966e746c8b43dae19c3d348c3 100644
 --- a/crates/app/src/crashlog.rs
 +++ b/crates/app/src/crashlog.rs
 @@ -15,7 +15,7 @@
@@ -89,7 +89,7 @@ index 91ad751ba43120e9797355ffbd4cb65bef989c44..0d15937a5abe2d0e727431a7e591eb43
      let path = crate::paths::log_file();
      if to_file && let Some(path) = path {
          let dir = path
-@@ -316,7 +318,7 @@ pub(crate) fn init() {
+@@ -320,7 +322,7 @@ pub(crate) fn init() {
      }
      builder.init();
      log::info!(
@@ -99,10 +99,10 @@ index 91ad751ba43120e9797355ffbd4cb65bef989c44..0d15937a5abe2d0e727431a7e591eb43
          std::env::current_exe().map_or_default(|p| p.display().to_string())
      );
 diff --git a/crates/app/src/explorer/bar_layout.rs b/crates/app/src/explorer/bar_layout.rs
-index 1f69df5f442fcb0b040349e001104b5915eb5b6d..584dd5b14db1cfa8d7826b33c9cb5e27e019e399 100644
+index 79328d03b5fc0c44d797c06b3714a385c88aad28..a6062815ff0f834c17f0b0efcf3bce6c927a90bc 100644
 --- a/crates/app/src/explorer/bar_layout.rs
 +++ b/crates/app/src/explorer/bar_layout.rs
-@@ -81,6 +81,18 @@ impl Explorer {
+@@ -80,6 +80,18 @@ impl Explorer {
          } else {
              self.render_pane_row(window, cx)
          };
@@ -122,10 +122,10 @@ index 1f69df5f442fcb0b040349e001104b5915eb5b6d..584dd5b14db1cfa8d7826b33c9cb5e27
          let measured = self.measure_pane_bar(cx);
          let wrap = || div().relative().flex().flex_col().flex_none();
 diff --git a/crates/app/src/explorer/details.rs b/crates/app/src/explorer/details.rs
-index 725e647857cf69d7856bc65ef091d62ef0f35113..e8496900ec061cb4d65e55e38834a73eef5d0123 100644
+index 4a19ccf17d8412607a5774a9f92be75c86b2891d..030be29e1442483dd486265b095ab7eeb0c4411d 100644
 --- a/crates/app/src/explorer/details.rs
 +++ b/crates/app/src/explorer/details.rs
-@@ -346,6 +346,7 @@ impl Explorer {
+@@ -352,6 +352,7 @@ impl Explorer {
              .debug_selector(|| "details-header-box".to_owned())
              .flex()
              .flex_none()
@@ -134,10 +134,10 @@ index 725e647857cf69d7856bc65ef091d62ef0f35113..e8496900ec061cb4d65e55e38834a73e
              // Clipped where the rows are, at the list's left edge and 8 px short of its right one,
              // so the columns slide into the inset together with the rows; they start at the
 diff --git a/crates/app/src/explorer/navigation.rs b/crates/app/src/explorer/navigation.rs
-index b465772ea82948a6f008687be8bff508432326a2..826d78d7e1ad2eb38f71abb3a77a32e14ebd05cc 100644
+index 3a97f0d7f2894377afbcf76e99c354aaf1a5549f..abb25801380c7b03b709bd8d830e185bbfec228e 100644
 --- a/crates/app/src/explorer/navigation.rs
 +++ b/crates/app/src/explorer/navigation.rs
-@@ -298,6 +298,10 @@ impl Explorer {
+@@ -296,6 +296,10 @@ impl Explorer {
          select: Vec<Arc<str>>,
          cx: &mut Context<Self>,
      ) {
@@ -148,7 +148,7 @@ index b465772ea82948a6f008687be8bff508432326a2..826d78d7e1ad2eb38f71abb3a77a32e1
          // A network location was opened, so the NAS is awake and global search can refresh its
          // index.
          crate::global_search::GlobalSearch::wake(&path, cx);
-@@ -685,6 +689,9 @@ impl Explorer {
+@@ -694,6 +698,9 @@ impl Explorer {
      }
  
      pub(crate) fn go_back(&mut self, _: &GoBack, _: &mut Window, cx: &mut Context<Self>) {
@@ -159,7 +159,7 @@ index b465772ea82948a6f008687be8bff508432326a2..826d78d7e1ad2eb38f71abb3a77a32e1
              self.step_history(NavKind::Back, cx);
          }
 diff --git a/crates/app/src/explorer/op_view.rs b/crates/app/src/explorer/op_view.rs
-index 3ac4ced2a25fab14de48adea5a340a87eb7d28c5..c0e1c1cb916eb4dbc06cb341328a0ef72be25f8e 100644
+index d97c1cdb3479e18dee2d3e69ace22a8243e3f0dd..5bc21a66ff89f9cf87aeeb7eee1b72fe828fa430 100644
 --- a/crates/app/src/explorer/op_view.rs
 +++ b/crates/app/src/explorer/op_view.rs
 @@ -206,6 +206,7 @@ impl Explorer {
@@ -171,10 +171,10 @@ index 3ac4ced2a25fab14de48adea5a340a87eb7d28c5..c0e1c1cb916eb4dbc06cb341328a0ef7
                  .role(gpui::Role::Group)
                  .flex_none()
 diff --git a/crates/app/src/explorer/status_chip.rs b/crates/app/src/explorer/status_chip.rs
-index 47c1c974f724cf360beafa45f5c1ecf30b338b18..ad7cc846ff537f85151b30614944dfdde915a9cd 100644
+index a836f9584a2b01d2388aadc3589e740e38952774..7093c61795621f5a8c221df5899f74ad8a181796 100644
 --- a/crates/app/src/explorer/status_chip.rs
 +++ b/crates/app/src/explorer/status_chip.rs
-@@ -171,6 +171,7 @@ impl Explorer {
+@@ -170,6 +170,7 @@ impl Explorer {
                  .debug_selector(|| "status-row".to_owned())
                  .a11y_lazy(gpui::Role::Status, move || spoken.unwrap_or_default())
                  .flex_none()
@@ -183,10 +183,10 @@ index 47c1c974f724cf360beafa45f5c1ecf30b338b18..ad7cc846ff537f85151b30614944dfdd
                  .flex()
                  .items_center()
 diff --git a/crates/app/src/explorer/top_bar.rs b/crates/app/src/explorer/top_bar.rs
-index 9f1a097db4760c6e2b7311c109c85b009318106a..53c24a24cae01bbf36c67688b23375b9999605d1 100644
+index 11c8656132117b26beb58efd864a8357f13d213f..a562ebefd5b9ac7984c8ec06a7e69eb8df17f49e 100644
 --- a/crates/app/src/explorer/top_bar.rs
 +++ b/crates/app/src/explorer/top_bar.rs
-@@ -182,6 +182,7 @@ pub(crate) fn page_search_row(
+@@ -181,6 +181,7 @@ pub(crate) fn page_search_row(
      div()
          .flex()
          .flex_none()
@@ -194,7 +194,7 @@ index 9f1a097db4760c6e2b7311c109c85b009318106a..53c24a24cae01bbf36c67688b23375b9
          .items_center()
          .gap(theme::s_4())
          .h(theme::h_ctx())
-@@ -491,6 +492,7 @@ impl Explorer {
+@@ -490,6 +491,7 @@ impl Explorer {
              .flex_none()
              .items_center()
              .h(theme::h_bar())
@@ -202,7 +202,7 @@ index 9f1a097db4760c6e2b7311c109c85b009318106a..53c24a24cae01bbf36c67688b23375b9
              .child(measure(&title.row))
              .children(Self::title_drag_bands(caption_w, cx));
          for (i, control) in controls.into_iter().enumerate() {
-@@ -740,6 +742,7 @@ impl Explorer {
+@@ -739,6 +741,7 @@ impl Explorer {
              .a11y(gpui::Role::Toolbar, t!("a11y.toolbar"))
              .flex()
              .flex_none()
@@ -211,10 +211,10 @@ index 9f1a097db4760c6e2b7311c109c85b009318106a..53c24a24cae01bbf36c67688b23375b9
              .gap(theme::s_4())
              .h(theme::h_ctx())
 diff --git a/crates/app/src/explorer/view/buttons.rs b/crates/app/src/explorer/view/buttons.rs
-index 10d1dcd7dd9512bb53f867c18fd7cd340e5a87e7..ed0cdfa3523a0ca9d8af4573d022c71917ff8c0c 100644
+index f11e132a694de08b3cafdcf04b1e19a8e26525b3..535bf4f98f7e50fa4868aac67084ec91ff909460 100644
 --- a/crates/app/src/explorer/view/buttons.rs
 +++ b/crates/app/src/explorer/view/buttons.rs
-@@ -128,16 +128,25 @@ fn ghost_button_inked(
+@@ -126,16 +126,25 @@ fn ghost_button_inked(
      on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
  ) -> impl IntoElement {
      let tip = SharedString::from(tip.to_string());
@@ -242,10 +242,10 @@ index 10d1dcd7dd9512bb53f867c18fd7cd340e5a87e7..ed0cdfa3523a0ca9d8af4573d022c719
  /// On Windows clicks are still handled by the system (`WindowControlArea`), so maximize gets the
  /// Windows 11 snap layouts menu; elsewhere `chrome::ChromeExt::caption_area` handles them. Maximized, they also take the screen edge above them and Close the corner
  /// (`caption.rs`).
-@@ -178,19 +187,28 @@ pub(in crate::explorer) fn caption_group(window: &Window) -> gpui::Div {
-             .justify_center()
-             .rounded(theme::r_8())
-             .caption_area(area)
+@@ -183,19 +192,28 @@ pub(in crate::explorer) fn caption_group(window: &Window) -> gpui::Div {
+                 let button = button.caption_area(area);
+                 button
+             })
 -            .when(!close, |d| d.hover(|s| s.bg(theme::wash_strong())))
 -            .when(close, |d| d.hover(|s| s.bg(theme::danger())))
 +            .when(theme::is_luna(), |d| {
@@ -291,10 +291,10 @@ index 20d3c11e6048ea715cd02fd2095ca250caf398ae..f39b3a687083cf8e3a452d669ec0f0e1
  fn main() -> std::process::ExitCode {
      arke_app::run()
 diff --git a/crates/app/src/settings.rs b/crates/app/src/settings.rs
-index a1d5f371df8e634c747a3b1fb1471e856b7a5352..537331c6e4901a1510831ec0aa87960508a2db0d 100644
+index cd7df3805a55566716ead36973d67ea9da2d12b3..add170758c69d7696056f413c7fdc6323829b083 100644
 --- a/crates/app/src/settings.rs
 +++ b/crates/app/src/settings.rs
-@@ -265,7 +265,7 @@ pub(crate) enum LastTabAction {
+@@ -287,7 +287,7 @@ pub(crate) enum LastTabAction {
      Home,
  }
  
@@ -303,7 +303,7 @@ index a1d5f371df8e634c747a3b1fb1471e856b7a5352..537331c6e4901a1510831ec0aa879605
  #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
  #[serde(rename_all = "snake_case")]
  pub(crate) enum ThemeMode {
-@@ -273,6 +273,7 @@ pub(crate) enum ThemeMode {
+@@ -295,6 +295,7 @@ pub(crate) enum ThemeMode {
      System,
      Light,
      Dark,
@@ -311,10 +311,14 @@ index a1d5f371df8e634c747a3b1fb1471e856b7a5352..537331c6e4901a1510831ec0aa879605
  }
  
  /// Accent color for selection, focus and buttons. Stored as a string: `"arke"` (default orange),
-@@ -3359,6 +3360,19 @@ pub(crate) fn parse_export(bytes: &[u8]) -> Result<Settings, BackupError> {
+@@ -2308,8 +2309,21 @@ impl Settings {
  
  #[cfg(test)]
  mod tests {
+-    use super::file::{parse_noting, parse_settings, save, switch, to_file};
++    use super::file::{decode, parse_noting, parse_settings, save, switch, to_file};
+     use super::migrate::MIGRATIONS;
++
 +    #[test]
 +    fn luna_portable_profile_round_trip() {
 +        let s = decode(br#"{"version":4,"theme":"luna","material":"solid","ui_scale":110,"sidebar_width":268,"preview_pane":true}"#).unwrap();
@@ -327,15 +331,14 @@ index a1d5f371df8e634c747a3b1fb1471e856b7a5352..537331c6e4901a1510831ec0aa879605
 +        assert!(restored.preview_pane);
 +        assert_eq!(decode(b"{}").unwrap().theme, ThemeMode::System);
 +    }
-+
      use super::*;
  
      /// 0.10's enum: three variants, same rename rule. It must read what this version saves.
 diff --git a/crates/app/src/tests/a11y_tree.rs b/crates/app/src/tests/a11y_tree.rs
-index 7d1f10adc2f1bec8fba8b8a6c68886cebe015393..6f0645c31d260e413deb8a33f3c6b1878bf514b7 100644
+index 87fb20d3a796803d5c7f9c367b8031386a9482f5..9179d2bcbfdc2e2a4430ac3e851ce779a388840b 100644
 --- a/crates/app/src/tests/a11y_tree.rs
 +++ b/crates/app/src/tests/a11y_tree.rs
-@@ -1092,7 +1092,7 @@ fn arrows_pick_a_theme(cx: &mut TestAppContext) {
+@@ -1079,7 +1079,7 @@ fn arrows_pick_a_theme(cx: &mut TestAppContext) {
      );
  }
  
@@ -344,7 +347,7 @@ index 7d1f10adc2f1bec8fba8b8a6c68886cebe015393..6f0645c31d260e413deb8a33f3c6b187
  /// them: settings saved with dark gray show Dark picked and "Dark gray" as the dark style, picking
  /// a tile keeps the dark style, and each is marked and reset on its own.
  #[gpui::test]
-@@ -1119,13 +1119,14 @@ fn the_theme_is_a_mode_and_a_dark_style(cx: &mut TestAppContext) {
+@@ -1106,13 +1106,14 @@ fn the_theme_is_a_mode_and_a_dark_style(cx: &mut TestAppContext) {
          dark.clone(),
          gray.clone(),
          t!("settings.theme_system").into_owned(),
@@ -360,7 +363,7 @@ index 7d1f10adc2f1bec8fba8b8a6c68886cebe015393..6f0645c31d260e413deb8a33f3c6b187
      assert!(!tiles.contains(&gray), "{tiles:?}");
      assert_eq!(
          named_as(&t, "RadioButton", &dark)["aria"]["toggled"],
-@@ -1140,7 +1141,14 @@ fn the_theme_is_a_mode_and_a_dark_style(cx: &mut TestAppContext) {
+@@ -1127,7 +1128,14 @@ fn the_theme_is_a_mode_and_a_dark_style(cx: &mut TestAppContext) {
  
      press_as(cx, "RadioButton", &t!("settings.theme_system"));
      assert_eq!(settings_now(cx).theme, ThemeMode::System);
@@ -376,10 +379,10 @@ index 7d1f10adc2f1bec8fba8b8a6c68886cebe015393..6f0645c31d260e413deb8a33f3c6b187
      assert_eq!(
          (s.theme, s.dark_shade),
 diff --git a/crates/app/src/tests/tabs.rs b/crates/app/src/tests/tabs.rs
-index 2f0759c11d6d0324fb6f0fe743710f9bf3d421f6..df7e50a97c0352730f43f23e1979e5784b9826ea 100644
+index 3043fa590e4241c8096880f1d7a7a39e8e954202..9ca5eec723e8b88b7f419262ad33c5c8e50ef6d0 100644
 --- a/crates/app/src/tests/tabs.rs
 +++ b/crates/app/src/tests/tabs.rs
-@@ -5515,3 +5515,257 @@ fn splitting_a_tab_moves_no_tab_below_it(cx: &mut TestAppContext) {
+@@ -5550,3 +5550,257 @@ fn splitting_a_tab_moves_no_tab_below_it(cx: &mut TestAppContext) {
          }
      }
  }
@@ -638,10 +641,10 @@ index 2f0759c11d6d0324fb6f0fe743710f9bf3d421f6..df7e50a97c0352730f43f23e1979e578
 +    capture(cx, "Arke-Luna-R3-Settings.png");
 +}
 diff --git a/crates/app/src/workspace/home_page.rs b/crates/app/src/workspace/home_page.rs
-index f91671104aaa9f28ee96e3ff52bf680ee0d65f22..cd34ceb8236daace15755558ab964b352681b586 100644
+index 75c01238b7a31d57a77a5f5b1d24a247c43c7e28..499635745aa1db0a97084685daef4fc76a3cf6e6 100644
 --- a/crates/app/src/workspace/home_page.rs
 +++ b/crates/app/src/workspace/home_page.rs
-@@ -84,6 +84,7 @@ impl super::sidebar::Sidebar {
+@@ -83,6 +83,7 @@ impl super::sidebar::Sidebar {
          let lead = ((beside - theme::h_row_side()) / 2.).max(px(0.));
          let row = div()
              .id("open-home")
@@ -649,7 +652,7 @@ index f91671104aaa9f28ee96e3ff52bf680ee0d65f22..cd34ceb8236daace15755558ab964b35
              .debug_selector(|| "open-home".to_owned())
              .a11y(gpui::Role::Link, t!("home.title"))
              // Where the layout editor finds Home's section (`layout/marks.rs`).
-@@ -237,6 +238,9 @@ impl Workspace {
+@@ -236,6 +237,9 @@ impl Workspace {
  
      /// Switches to the tab that already has it open, otherwise opens it in a new or the current tab.
      pub(super) fn open_home(&mut self, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -703,10 +706,10 @@ index cbeba10a63b86a5ec04caf3daba2ebaa4fdb65fa..915fc0b99491af3fda216b7215377b89
      });
      // The sidebar and top bar in the file list's color (#576).
 diff --git a/crates/app/src/workspace/rail.rs b/crates/app/src/workspace/rail.rs
-index cbfb22f95791adfb4de1d9380872c1450c21e9cf..be434ef942530c03d09d6d5aafcd78754fcd39ff 100644
+index 285fec0f93ef405506f1f8f602d3f1865b53220e..42be4df69fcd0291baf29122b1276637cdbc6079 100644
 --- a/crates/app/src/workspace/rail.rs
 +++ b/crates/app/src/workspace/rail.rs
-@@ -412,8 +412,9 @@ impl Workspace {
+@@ -414,8 +414,9 @@ impl Workspace {
              .items_center()
              .justify_center()
              .rounded(theme::r_8())
@@ -717,7 +720,7 @@ index cbfb22f95791adfb4de1d9380872c1450c21e9cf..be434ef942530c03d09d6d5aafcd7875
              .child(icon(Icon::Sidebar, false))
              // Below the button like Back and Forward beside it, not at the mouse (#246).
              .tooltip_below(crate::commands::with_key(&label, "toggle_sidebar", cx))
-@@ -657,6 +658,15 @@ impl Sidebar {
+@@ -655,6 +656,15 @@ impl Sidebar {
                      .child(crate::explorer::edit_layout_button())
                      .into_any_element(),
              };
@@ -733,7 +736,7 @@ index cbfb22f95791adfb4de1d9380872c1450c21e9cf..be434ef942530c03d09d6d5aafcd7875
              buttons.push(if hidden {
                  div().opacity(0.35).child(el).into_any_element()
              } else {
-@@ -683,6 +693,7 @@ impl Sidebar {
+@@ -681,6 +691,7 @@ impl Sidebar {
              marks::mark(div(), Mark::SidebarTop)
                  .w(theme::sidebar_full_width())
                  .h(theme::h_bar())
@@ -741,7 +744,7 @@ index cbfb22f95791adfb4de1d9380872c1450c21e9cf..be434ef942530c03d09d6d5aafcd7875
                  .flex_none()
                  .flex()
                  .items_center()
-@@ -751,16 +762,19 @@ impl Sidebar {
+@@ -749,16 +760,19 @@ impl Sidebar {
                  true,
                  crate::commands::with_key(t!("nav.back"), "go_back", cx),
                  self.on_window(|this, _: &ClickEvent, window, cx| {
@@ -769,10 +772,10 @@ index cbfb22f95791adfb4de1d9380872c1450c21e9cf..be434ef942530c03d09d6d5aafcd7875
              );
              // The layout editor arranges it here too: over Home it found no Back (#1690).
 diff --git a/crates/app/src/workspace/recycle_page.rs b/crates/app/src/workspace/recycle_page.rs
-index 339ec6a884d9496273e0d34836f85b48b2c0f1cd..a3e9ceb8252d3a1e45a7071b7631d23503964f8d 100644
+index 126108f3477de018a530a0c2490a7134969dd91e..870097fc8d1399adef2580b801f821dcd75f4ec8 100644
 --- a/crates/app/src/workspace/recycle_page.rs
 +++ b/crates/app/src/workspace/recycle_page.rs
-@@ -285,6 +285,7 @@ impl Workspace {
+@@ -290,6 +290,7 @@ impl Workspace {
              );
              div()
                  .h(theme::h_bar())
@@ -780,7 +783,7 @@ index 339ec6a884d9496273e0d34836f85b48b2c0f1cd..a3e9ceb8252d3a1e45a7071b7631d235
                  .flex_none()
                  .flex()
                  .items_center()
-@@ -292,7 +293,15 @@ impl Workspace {
+@@ -297,7 +298,15 @@ impl Workspace {
                  .pr(theme::s_8())
                  .children(Self::page_lead(cx))
                  .children(middle)
@@ -798,7 +801,7 @@ index 339ec6a884d9496273e0d34836f85b48b2c0f1cd..a3e9ceb8252d3a1e45a7071b7631d235
          });
          Some(
 diff --git a/crates/app/src/workspace/settings_panel.rs b/crates/app/src/workspace/settings_panel.rs
-index c5836793b6cccbeb684057499c145e4c0f448941..dbe187571b626f0fdaab00042d5ba017854adaa1 100644
+index 1c49f190c514571befbded10291dc2031f00a1ae..f722ee57d00df4187d10e7461eaa072c6805eabf 100644
 --- a/crates/app/src/workspace/settings_panel.rs
 +++ b/crates/app/src/workspace/settings_panel.rs
 @@ -429,6 +429,7 @@ fn nav_category(
@@ -827,7 +830,7 @@ index c5836793b6cccbeb684057499c145e4c0f448941..dbe187571b626f0fdaab00042d5ba017
          // Already open: switch to that tab.
          let existing = self.pages.settings.as_ref().map(|p| p.owner.clone());
          if self.go_to_page(existing.as_ref(), window, cx) {
-@@ -1178,6 +1183,9 @@ impl SettingsPanel {
+@@ -1176,6 +1181,9 @@ impl SettingsPanel {
      fn show_category(&mut self, ix: usize, cx: &mut Context<Self>) {
          let mut changed = self.search.left(cx);
          if self.category != ix {
@@ -837,7 +840,7 @@ index c5836793b6cccbeb684057499c145e4c0f448941..dbe187571b626f0fdaab00042d5ba017
              self.category = ix;
              self.dropdown = None;
              self.menu_editor = None;
-@@ -1274,6 +1282,7 @@ impl SettingsPanel {
+@@ -1272,6 +1280,7 @@ impl SettingsPanel {
          );
          div()
              .h(theme::h_bar())
@@ -845,7 +848,7 @@ index c5836793b6cccbeb684057499c145e4c0f448941..dbe187571b626f0fdaab00042d5ba017
              .flex_none()
              .flex()
              .items_center()
-@@ -1697,6 +1706,10 @@ impl Render for SettingsPanel {
+@@ -1695,6 +1704,10 @@ impl Render for SettingsPanel {
  /// What tests read of the Settings view.
  #[cfg(test)]
  impl SettingsPanel {
@@ -857,7 +860,7 @@ index c5836793b6cccbeb684057499c145e4c0f448941..dbe187571b626f0fdaab00042d5ba017
          self.accent_input.clone()
      }
 diff --git a/crates/app/src/workspace/settings_panel/appearance.rs b/crates/app/src/workspace/settings_panel/appearance.rs
-index 2dbed35263d5e69f142b864af1c82843cd22fd85..daf8a3c5596dab2f2695dc47661fb1b621433ced 100644
+index 62bcc2bbe27b52dd88bd2e0eb064b8d2d65ab61f..7ac3c1c9dc3d87bce67226989e533db2dfa0d587 100644
 --- a/crates/app/src/workspace/settings_panel/appearance.rs
 +++ b/crates/app/src/workspace/settings_panel/appearance.rs
 @@ -2,7 +2,7 @@
@@ -869,7 +872,7 @@ index 2dbed35263d5e69f142b864af1c82843cd22fd85..daf8a3c5596dab2f2695dc47661fb1b6
  //! swatches, the window background (material and tint in one card) and the background image,
  //! then the font, the interface's size and the list's density. The page's own state is the
  //! accent and image boxes, the image's thumbnail and the installed fonts.
-@@ -52,7 +52,7 @@ pub(super) fn custom_accent(accent: Accent) -> bool {
+@@ -51,7 +51,7 @@ pub(super) fn custom_accent(accent: Accent) -> bool {
      )
  }
  
@@ -878,7 +881,7 @@ index 2dbed35263d5e69f142b864af1c82843cd22fd85..daf8a3c5596dab2f2695dc47661fb1b6
  pub(super) fn theme(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
      let focus = &p.panel.radios[0];
      row_over(
-@@ -76,7 +76,7 @@ pub(super) fn dark_style_options() -> [(DarkShade, Cow<'static, str>); 3] {
+@@ -75,7 +75,7 @@ pub(super) fn dark_style_options() -> [(DarkShade, Cow<'static, str>); 3] {
  /// Which dark theme Dark and System use. It can be picked with Light too (for System later), and
  /// then says when it applies; pure black says what it leaves out.
  pub(super) fn dark_style(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
@@ -887,7 +890,7 @@ index 2dbed35263d5e69f142b864af1c82843cd22fd85..daf8a3c5596dab2f2695dc47661fb1b6
          Some(t!("settings.dark_style_note"))
      } else {
          (p.s.dark_shade == DarkShade::Pure).then(|| t!("settings.pure_black_note"))
-@@ -346,9 +346,9 @@ fn slider_w() -> gpui::Pixels {
+@@ -345,9 +345,9 @@ fn slider_w() -> gpui::Pixels {
      crate::theme::scaled_px(240.)
  }
  
@@ -899,7 +902,7 @@ index 2dbed35263d5e69f142b864af1c82843cd22fd85..daf8a3c5596dab2f2695dc47661fb1b6
  }
  
  /// The theme in words, for "Reset to default".
-@@ -356,6 +356,7 @@ pub(super) fn theme_label(mode: ThemeMode) -> Cow<'static, str> {
+@@ -355,6 +355,7 @@ pub(super) fn theme_label(mode: ThemeMode) -> Cow<'static, str> {
      match mode {
          ThemeMode::System => t!("settings.theme_system"),
          ThemeMode::Light => t!("settings.theme_light"),
@@ -907,7 +910,7 @@ index 2dbed35263d5e69f142b864af1c82843cd22fd85..daf8a3c5596dab2f2695dc47661fb1b6
          ThemeMode::Dark => t!("settings.theme_dark"),
      }
  }
-@@ -363,6 +364,7 @@ pub(super) fn theme_label(mode: ThemeMode) -> Cow<'static, str> {
+@@ -362,6 +363,7 @@ pub(super) fn theme_label(mode: ThemeMode) -> Cow<'static, str> {
  /// Name of the current accent: the swatch name, or the hex value for a custom color.
  pub(super) fn accent_label(accent: Accent) -> String {
      match accent {
@@ -915,7 +918,7 @@ index 2dbed35263d5e69f142b864af1c82843cd22fd85..daf8a3c5596dab2f2695dc47661fb1b6
          Accent::Arke => t!("accent.arke").into_owned(),
          Accent::Windows => t!("settings.accent_windows").into_owned(),
          Accent::Color(color) => color_label(color),
-@@ -397,7 +399,7 @@ fn accent_body(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+@@ -396,7 +398,7 @@ fn accent_body(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
      let focus = &page.radios[1];
      let held = held(focus, window);
      let mut options: Vec<(String, Accent, gpui::Background)> = vec![(
@@ -925,10 +928,10 @@ index 2dbed35263d5e69f142b864af1c82843cd22fd85..daf8a3c5596dab2f2695dc47661fb1b6
          theme::accent_default().into(),
      )];
 diff --git a/crates/app/src/workspace/settings_panel/tiles.rs b/crates/app/src/workspace/settings_panel/tiles.rs
-index f41170ef2e3f4ad868ff00e7ab52ec59fe481984..3ed98491fb28e898b812f2aa18888270b9715fdc 100644
+index e9bc6d92b8581ebcfc777e46ca7142de5867b1fb..b63b8220eb275e150d53fadf04dcf67995043b62 100644
 --- a/crates/app/src/workspace/settings_panel/tiles.rs
 +++ b/crates/app/src/workspace/settings_panel/tiles.rs
-@@ -278,8 +278,8 @@ fn tile_with(
+@@ -277,8 +277,8 @@ fn tile_with(
          .into_any_element()
  }
  
@@ -939,7 +942,7 @@ index f41170ef2e3f4ad868ff00e7ab52ec59fe481984..3ed98491fb28e898b812f2aa18888270
  pub(super) fn mode_tiles(
      s: &Settings,
      focus: &FocusHandle,
-@@ -314,6 +314,42 @@ pub(super) fn mode_tiles(
+@@ -313,6 +313,42 @@ pub(super) fn mode_tiles(
                  ),
          )
          .into_any_element();
@@ -982,7 +985,7 @@ index f41170ef2e3f4ad868ff00e7ab52ec59fe481984..3ed98491fb28e898b812f2aa18888270
      let options = [
          (
              ThemeMode::Light,
-@@ -326,6 +362,11 @@ pub(super) fn mode_tiles(
+@@ -325,6 +361,11 @@ pub(super) fn mode_tiles(
              window(Some(s.dark_shade)).into_any_element(),
          ),
          (ThemeMode::System, t!("settings.theme_system"), system),
@@ -995,10 +998,10 @@ index f41170ef2e3f4ad868ff00e7ab52ec59fe481984..3ed98491fb28e898b812f2aa18888270
      let mut picks = Vec::new();
      let mut at = None;
 diff --git a/crates/app/src/workspace/sidebar/layout.rs b/crates/app/src/workspace/sidebar/layout.rs
-index d2de37d5f82f71d0734f172b28d3086660808d34..54bdcfc4acdcdb71a2fa4f955c31f5b65e117348 100644
+index f88765477d8bd2a0cd0516a27b092dd6541b2870..d1749f7e2fd403b763152c25e1e2fcc9de679c9c 100644
 --- a/crates/app/src/workspace/sidebar/layout.rs
 +++ b/crates/app/src/workspace/sidebar/layout.rs
-@@ -475,6 +475,7 @@ impl Sidebar {
+@@ -514,6 +514,7 @@ impl Sidebar {
              // density, like the other headings.
              .h(theme::h_row_side())
              .rounded(theme::r_8())
@@ -1007,10 +1010,10 @@ index d2de37d5f82f71d0734f172b28d3086660808d34..54bdcfc4acdcdb71a2fa4f955c31f5b6
                  layout,
                  super::super::tabmove::AreaPart::ListHead,
 diff --git a/crates/app/src/workspace/sidebar/sections.rs b/crates/app/src/workspace/sidebar/sections.rs
-index ad608d26639a35b266110c6eeab382fda64e2944..0dd5d9be7428ff2bef7e4092e55deda3845d5cd9 100644
+index abda76e75cbf4d7284fff8cbdd3c8c79e8aec1fe..d7694abb75f27af208668c6421b8a4de5928ef24 100644
 --- a/crates/app/src/workspace/sidebar/sections.rs
 +++ b/crates/app/src/workspace/sidebar/sections.rs
-@@ -74,6 +74,7 @@ impl Sidebar {
+@@ -73,6 +73,7 @@ impl Sidebar {
              .flex_none()
              .items_center()
              .rounded(theme::r_8())
@@ -1018,7 +1021,7 @@ index ad608d26639a35b266110c6eeab382fda64e2944..0dd5d9be7428ff2bef7e4092e55deda3
              .cursor_pointer()
              // The chevron follows the title, so the heading's buttons keep the right edge and
              // line up across sections whether or not the chevron shows.
-@@ -195,8 +196,8 @@ pub(in crate::workspace) fn section_label(
+@@ -194,8 +195,8 @@ pub(in crate::workspace) fn section_label(
          // headings rather than captions; the weight alone sets them apart from the items. The
          // icon is plain and muted, so it marks the group without competing with the colored
          // place icons of the rows.
@@ -1030,10 +1033,10 @@ index ad608d26639a35b266110c6eeab382fda64e2944..0dd5d9be7428ff2bef7e4092e55deda3
          .child(
              svg()
 diff --git a/crates/app/src/workspace/title_bar.rs b/crates/app/src/workspace/title_bar.rs
-index 94dda3374c38b2009ff08e9e5adfb28203d53c41..cd9f4c9a72855030f439cac318c19f43fc566f5a 100644
+index 8a42dd9591c50100642b7a1e41be23bf01164c13..e91571c8aa64bc05c3e6e212d442ca6aa18e93e8 100644
 --- a/crates/app/src/workspace/title_bar.rs
 +++ b/crates/app/src/workspace/title_bar.rs
-@@ -99,11 +99,16 @@ impl Workspace {
+@@ -98,11 +98,16 @@ impl Workspace {
              .items_center()
              .gap(theme::s_8())
              .px(theme::s_8())
@@ -1051,7 +1054,7 @@ index 94dda3374c38b2009ff08e9e5adfb28203d53c41..cd9f4c9a72855030f439cac318c19f43
              )
              .child(div().font_weight(theme::FW_STRONG).child(name))
              .into_any_element();
-@@ -240,6 +245,7 @@ impl Workspace {
+@@ -239,6 +244,7 @@ impl Workspace {
              .flex_none()
              .items_center()
              .h(theme::h_bar())
@@ -1059,7 +1062,7 @@ index 94dda3374c38b2009ff08e9e5adfb28203d53c41..cd9f4c9a72855030f439cac318c19f43
              .child(tabstrip::measure_width(&cells.row))
              .children(Self::title_bands(caption_w, cx))
              .child(self.render_title_part(&left, window, cx))
-@@ -351,6 +357,7 @@ impl Workspace {
+@@ -350,6 +356,7 @@ impl Workspace {
          let workspaces = Self::workspaces_button(ws.clone());
          div()
              .debug_selector(|| "window-lead".to_owned())
@@ -1068,10 +1071,10 @@ index 94dda3374c38b2009ff08e9e5adfb28203d53c41..cd9f4c9a72855030f439cac318c19f43
              .flex_none()
              .items_center()
 diff --git a/crates/app/src/workspace/welcome.rs b/crates/app/src/workspace/welcome.rs
-index 376eacf48b71d3435c43b8e9177f592d04908331..e130dd99d296ea9f74b719fca262e6ef862d7df2 100644
+index d67e6983a12c5df7a6c85b5ccb500db0ceb71a91..f99efdf5316761c0e45af41bec849345b29babed 100644
 --- a/crates/app/src/workspace/welcome.rs
 +++ b/crates/app/src/workspace/welcome.rs
-@@ -245,6 +245,7 @@ impl Workspace {
+@@ -244,6 +244,7 @@ impl Workspace {
              .filter(|p| self.shows(&p.owner))?;
          let top_bar = div()
              .h(theme::h_bar())
@@ -1079,7 +1082,7 @@ index 376eacf48b71d3435c43b8e9177f592d04908331..e130dd99d296ea9f74b719fca262e6ef
              .flex_none()
              .flex()
              .items_center()
-@@ -258,11 +259,16 @@ impl Workspace {
+@@ -257,11 +258,16 @@ impl Workspace {
                      .items_center()
                      .gap(theme::s_8())
                      .px(theme::s_8())
@@ -1098,10 +1101,10 @@ index 376eacf48b71d3435c43b8e9177f592d04908331..e130dd99d296ea9f74b719fca262e6ef
                      .child(
                          div()
 diff --git a/crates/app/src/workspace/welcome/page.rs b/crates/app/src/workspace/welcome/page.rs
-index afccf9e68875230538e5da7d27fba049e88da288..ef263101100da286b76481cfaf079121a56e60ec 100644
+index 6ac1e5a4447e826128973f92681e31db5e35f118..7b14b26ef253ec16eda5d54d1aab7ac45f0e7c35 100644
 --- a/crates/app/src/workspace/welcome/page.rs
 +++ b/crates/app/src/workspace/welcome/page.rs
-@@ -115,12 +115,13 @@ const SOURCES: [Option<Source>; 5] = [
+@@ -114,12 +114,13 @@ const SOURCES: [Option<Source>; 5] = [
  ];
  
  /// The themes, with their dark shades as themes of their own.
@@ -1116,7 +1119,7 @@ index afccf9e68875230538e5da7d27fba049e88da288..ef263101100da286b76481cfaf079121
  ];
  
  const TABS: [TabLayout; 2] = [TabLayout::Vertical, TabLayout::Horizontal];
-@@ -1108,6 +1109,7 @@ fn theme_name((mode, shade): (ThemeMode, Option<DarkShade>)) -> Cow<'static, str
+@@ -1107,6 +1108,7 @@ fn theme_name((mode, shade): (ThemeMode, Option<DarkShade>)) -> Cow<'static, str
      match (mode, shade) {
          (ThemeMode::System, _) => t!("settings.theme_system"),
          (ThemeMode::Light, _) => t!("settings.theme_light"),
@@ -1124,7 +1127,7 @@ index afccf9e68875230538e5da7d27fba049e88da288..ef263101100da286b76481cfaf079121
          (ThemeMode::Dark, Some(DarkShade::Gray)) => t!("settings.theme_gray"),
          (ThemeMode::Dark, Some(DarkShade::Pure)) => t!("settings.theme_pure_black"),
          (ThemeMode::Dark, _) => t!("settings.theme_dark"),
-@@ -1302,6 +1304,52 @@ fn theme_picture((mode, shade): (ThemeMode, Option<DarkShade>), dark: DarkShade)
+@@ -1301,6 +1303,52 @@ fn theme_picture((mode, shade): (ThemeMode, Option<DarkShade>), dark: DarkShade)
          ThemeMode::System => picture.child(half(None)).child(half(Some(dark))),
          ThemeMode::Light => picture.child(half(None)),
          ThemeMode::Dark => picture.child(half(shade)),
@@ -1178,10 +1181,10 @@ index afccf9e68875230538e5da7d27fba049e88da288..ef263101100da286b76481cfaf079121
  }
  
 diff --git a/crates/app/src/workspace/whats_new_page.rs b/crates/app/src/workspace/whats_new_page.rs
-index 5d1078d4aec8402e5d9b51839aa6ec6c447e4000..1f2b2b99c7dcdb6855bd1c63b989c3e25356beca 100644
+index 972d997c2c4af4d360a5ab55dfd9ac28bf9c597b..d4f108c9c57be9daeeb96e60dfab8103d19df22a 100644
 --- a/crates/app/src/workspace/whats_new_page.rs
 +++ b/crates/app/src/workspace/whats_new_page.rs
-@@ -1884,6 +1884,7 @@ impl Workspace {
+@@ -1859,6 +1859,7 @@ impl Workspace {
          };
          let top_bar = div()
              .h(theme::h_bar())
@@ -1189,7 +1192,7 @@ index 5d1078d4aec8402e5d9b51839aa6ec6c447e4000..1f2b2b99c7dcdb6855bd1c63b989c3e2
              .flex_none()
              .flex()
              .items_center()
-@@ -1897,11 +1898,16 @@ impl Workspace {
+@@ -1872,11 +1873,16 @@ impl Workspace {
                      .items_center()
                      .gap(theme::s_8())
                      .px(theme::s_8())
@@ -1333,7 +1336,7 @@ index 9bb27f7e2798df8057b5ba9f2ec1f9b55839231f..b10a31f777b6384a5320bf5857a24ae8
                          d.on_click(move |event, window, cx| handler(event, window, cx))
                      })
 diff --git a/crates/ui/src/theme.rs b/crates/ui/src/theme.rs
-index a4383870d0210a7d5e3e10c552b4f6f0902efa56..b3002c113b1e5ba9ff171ac4347c8edeaae235db 100644
+index b78fbfcdecdc52dc94bdda5b2c0ca607bbc7f8f0..41e26ad15d960da8e0a5e4bd5d24054a59707cba 100644
 --- a/crates/ui/src/theme.rs
 +++ b/crates/ui/src/theme.rs
 @@ -117,7 +117,9 @@ pub trait UiFont: gpui::Styled + Sized {
@@ -1626,7 +1629,7 @@ index a4383870d0210a7d5e3e10c552b4f6f0902efa56..b3002c113b1e5ba9ff171ac4347c8ede
          accent_over(&ACCENT_SELECTED, p().a_selected)
      } else {
          wash_strong()
-@@ -1867,12 +2023,18 @@ pub fn line_strong() -> Rgba {
+@@ -1886,12 +2042,18 @@ pub fn line_strong() -> Rgba {
  /// Under the pointer: outlined and quiet buttons, quiet icon buttons, menu and list rows, a toggle
  /// that is off. Also a text box's fill at rest.
  pub fn wash() -> Rgba {
@@ -1645,7 +1648,7 @@ index a4383870d0210a7d5e3e10c552b4f6f0902efa56..b3002c113b1e5ba9ff171ac4347c8ede
      alpha(p().ink, p().a_wash_strong)
  }
  
-@@ -1901,6 +2063,9 @@ fn accent_over(slots: &[AtomicU32; 2], arke: f32) -> Rgba {
+@@ -1920,6 +2082,9 @@ fn accent_over(slots: &[AtomicU32; 2], arke: f32) -> Rgba {
  /// The keyboard cursor of the list and the tree, and a focused text box's edge. A control with
  /// the keyboard focus shows [`focus_ring`] instead.
  pub fn signal_line() -> Rgba {
@@ -1655,7 +1658,7 @@ index a4383870d0210a7d5e3e10c552b4f6f0902efa56..b3002c113b1e5ba9ff171ac4347c8ede
      alpha(signal(), 0.55)
  }
  /// A faint wash of the accent over controls that stay readable through it (the layout
-@@ -2603,6 +2768,25 @@ pub(crate) fn to_oklch(color: Rgba) -> (f32, f32, f32) {
+@@ -2622,6 +2787,25 @@ pub(crate) fn to_oklch(color: Rgba) -> (f32, f32, f32) {
  
  #[cfg(test)]
  mod tests {
@@ -1681,7 +1684,7 @@ index a4383870d0210a7d5e3e10c552b4f6f0902efa56..b3002c113b1e5ba9ff171ac4347c8ede
      use super::*;
  
      /// Inner corners follow the outer ones: a menu's rows, inset from its sides, round off with
-@@ -2704,6 +2888,7 @@ mod tests {
+@@ -2723,6 +2907,7 @@ mod tests {
          // Read the palettes directly instead of the global mode and accent, which other tests change concurrently.
          let shades = [
              (false, &LIGHT, 0.10),

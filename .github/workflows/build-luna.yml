@@ -128,7 +128,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run Luna unit tests
-        if: ${{ inputs.run_tests != false }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests }}
         shell: pwsh
         run: |
           Set-Location src
