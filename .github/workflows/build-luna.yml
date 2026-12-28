@@ -39,7 +39,7 @@ jobs:
       upstream_ref: ${{ steps.resolve.outputs.upstream_ref }}
       release_tag: ${{ steps.resolve.outputs.release_tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Resolve target upstream ref and check existing release
         id: resolve
         env:
@@ -75,7 +75,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout kit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: kit
 
